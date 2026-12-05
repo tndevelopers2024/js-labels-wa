@@ -145,6 +145,7 @@ export default function Sidebar({ isCollapsed = false, toggleSidebar }) {
           <NavLink
             key={item.key}
             to={item.path}
+            end={item.path === '/leads'}
             title={isCollapsed ? item.label : undefined}
             className={({ isActive }) =>
               `flex items-center ${

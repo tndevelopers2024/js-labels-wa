@@ -67,6 +67,7 @@ export default function MobileTabBar() {
                 <NavLink
                   key={item.key}
                   to={item.path}
+                  end={item.path === '/leads'}
                   onClick={() => setShowMoreMenu(false)}
                   className={({ isActive }) =>
                     `flex items-center gap-3 p-3 rounded-xl border text-sm font-semibold transition ${
@@ -91,6 +92,7 @@ export default function MobileTabBar() {
           <NavLink
             key={item.key}
             to={item.path}
+            end={item.path === '/leads'}
             onClick={() => setShowMoreMenu(false)}
             className={({ isActive }) =>
               `flex flex-col items-center gap-1 py-1 px-3 rounded-xl transition ${

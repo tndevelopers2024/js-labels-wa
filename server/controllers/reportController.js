@@ -201,18 +201,27 @@ const getReportsOverview = async (req, res) => {
 
     const totalOrdersCount = periodOrders.length;
 
-    // Pricing & Revenue
-    const pricedOrders = periodOrders.filter(o => o.amount != null && !isNaN(o.amount) && o.amount > 0);
+    // Pricing & Revenue (check order.amount, falling back to lineItems total if present)
+    const getOrderAmt = (o) => {
+      if (o.amount != null && !isNaN(o.amount) && Number(o.amount) > 0) return Number(o.amount);
+      return (o.lineItems || []).reduce((sum, li) => {
+        if (li.lineTotal != null && !isNaN(li.lineTotal) && Number(li.lineTotal) > 0) return sum + Number(li.lineTotal);
+        if (li.price != null && !isNaN(li.price) && Number(li.price) > 0) return sum + Number(li.price) * Number(li.qty || 0);
+        return sum;
+      }, 0);
+    };
+
+    const pricedOrders = periodOrders.filter(o => getOrderAmt(o) > 0);
     const pricedOrdersCount = pricedOrders.length;
     const hasPricing = pricedOrdersCount > 0;
-    const totalRevValue = hasPricing ? pricedOrders.reduce((sum, o) => sum + o.amount, 0) : null;
+    const totalRevValue = hasPricing ? pricedOrders.reduce((sum, o) => sum + getOrderAmt(o), 0) : 0;
 
-    const prevPricedOrders = prevOrders.filter(o => o.amount != null && !isNaN(o.amount) && o.amount > 0);
-    const prevRevValue = prevPricedOrders.reduce((sum, o) => sum + o.amount, 0);
+    const prevPricedOrders = prevOrders.filter(o => getOrderAmt(o) > 0);
+    const prevRevValue = prevPricedOrders.reduce((sum, o) => sum + getOrderAmt(o), 0);
     const revChange = (hasPricing && prevRevValue > 0) ? calcChange(totalRevValue, prevRevValue) : 0;
 
-    let revDisplay = 'Not tracked';
-    if (hasPricing && totalRevValue !== null) {
+    let revDisplay = '₹0';
+    if (hasPricing && totalRevValue > 0) {
       if (totalRevValue >= 100000) {
         revDisplay = `₹ ${(totalRevValue / 100000).toFixed(2)} Lakhs`;
       } else {
@@ -280,9 +289,9 @@ const getReportsOverview = async (req, res) => {
         display: `${totalUnits.toLocaleString('en-IN')} units`
       },
       avgOrderValue: {
-        value: avgOrderVal,
+        value: avgOrderVal || 0,
         hasPricing,
-        display: avgOrderVal != null ? `₹ ${avgOrderVal.toLocaleString('en-IN')}` : 'Not tracked',
+        display: avgOrderVal != null ? `₹ ${avgOrderVal.toLocaleString('en-IN')}` : '₹0',
         change: aovChange
       },
       statusCounts,

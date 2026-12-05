@@ -540,7 +540,9 @@ export default function Reports() {
             </div>
           </div>
           <div className="text-2xl font-bold text-slate-900">
-            {(overview?.totalUnits || 0).toLocaleString('en-IN')}
+            {typeof overview?.totalUnits === 'object'
+              ? (overview?.totalUnits?.value ?? 0).toLocaleString('en-IN')
+              : (overview?.totalUnits || 0).toLocaleString('en-IN')}
           </div>
           <div className="text-[11px] font-semibold text-indigo-600">
             Ordered label volume
@@ -556,7 +558,9 @@ export default function Reports() {
             </div>
           </div>
           <div className="text-2xl font-bold text-slate-900">
-            {overview?.totalRevenue?.display || '₹0'}
+            {overview?.totalRevenue?.hasPricing && overview?.totalRevenue?.display && overview.totalRevenue.display !== 'Not tracked'
+              ? overview.totalRevenue.display
+              : '₹0'}
           </div>
           <div className="text-[11px] font-semibold text-emerald-600">
             Gross booking amount
@@ -572,7 +576,9 @@ export default function Reports() {
             </div>
           </div>
           <div className="text-2xl font-bold text-slate-900">
-            {overview?.aov?.display || '₹0'}
+            {(overview?.avgOrderValue?.hasPricing && overview?.avgOrderValue?.display && overview.avgOrderValue.display !== 'Not tracked')
+              ? overview.avgOrderValue.display
+              : (overview?.aov?.display && overview.aov.display !== 'Not tracked' ? overview.aov.display : '₹0')}
           </div>
           <div className="text-[11px] font-semibold text-purple-600">
             Per confirmed invoice
