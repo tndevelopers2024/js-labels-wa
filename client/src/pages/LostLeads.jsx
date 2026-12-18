@@ -465,52 +465,38 @@ export default function LostLeads() {
           </div>
         </div>
 
-        {/* Reason Quick Filter Chips */}
-        <div>
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-              Filter by Reason:
-            </span>
-            {hasActiveFilters && (
+        {/* Detailed Dropdowns Row */}
+        <div className="pt-2 border-t border-slate-100 space-y-2">
+          {hasActiveFilters && (
+            <div className="flex justify-end">
               <button
                 onClick={clearAllFilters}
-                className="text-xs text-red-600 hover:text-red-700 font-medium inline-flex items-center gap-1"
+                className="text-xs text-red-600 hover:text-red-700 font-medium inline-flex items-center gap-1 cursor-pointer"
               >
                 <X size={12} />
                 <span>Reset All Filters</span>
               </button>
-            )}
-          </div>
-          <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
-            <button
-              onClick={() => setReasonFilter('all')}
-              className={`px-3 py-1.5 rounded-full text-xs font-medium shrink-0 transition cursor-pointer ${
-                reasonFilter === 'all'
-                  ? 'bg-slate-900 text-white shadow-2xs font-bold'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-              }`}
-            >
-              All Reasons
-            </button>
-            {COMMON_REASONS.map((r) => (
-              <button
-                key={r}
-                onClick={() => setReasonFilter(reasonFilter === r ? 'all' : r)}
-                className={`px-3 py-1.5 rounded-full text-xs font-medium shrink-0 transition cursor-pointer ${
-                  reasonFilter === r
-                    ? 'bg-rose-600 text-white shadow-2xs font-bold'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                }`}
+            </div>
+          )}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            {/* Filter by Reason */}
+            <div>
+              <label className="text-[11px] font-semibold text-slate-500 block mb-1">Filter by Reason:</label>
+              <select
+                value={reasonFilter}
+                onChange={(e) => setReasonFilter(e.target.value)}
+                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 font-medium cursor-pointer"
               >
-                {r}
-              </button>
-            ))}
-          </div>
-        </div>
+                <option value="all">All Reasons</option>
+                {COMMON_REASONS.map((r) => (
+                  <option key={r} value={r}>
+                    {r}
+                  </option>
+                ))}
+              </select>
+            </div>
 
-        {/* Detailed Dropdowns Row */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2 border-t border-slate-100">
-          {/* Date Preset */}
+            {/* Date Preset */}
           <div>
             <label className="text-[11px] font-semibold text-slate-500 block mb-1">Date Marked as Lost:</label>
             <select
@@ -575,6 +561,7 @@ export default function LostLeads() {
               <option value="medium">Medium Priority</option>
               <option value="low">Low Priority</option>
             </select>
+          </div>
           </div>
         </div>
 

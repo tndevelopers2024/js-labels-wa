@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import api from '../api/axios';
 import { useAuth } from '../context/AuthContext';
 import { useNotification } from '../context/NotificationContext';
@@ -25,12 +25,17 @@ import {
   Download,
   UploadCloud,
   FileUp,
-  AlertCircle
+  AlertCircle,
+  ChevronRight
 } from 'lucide-react';
 import { SkeletonTable } from '../components/ui/Skeleton';
 import Button from '../components/ui/Button';
 import SelectOrCreate from '../components/ui/SelectOrCreate';
 import ProductDetailsModal from '../components/ProductDetailsModal';
+import { LayoutFields, formatUps, formatSpacing, formatAcross } from '../components/ProductLayoutFields';
+
+const GROUP_GRID = 'md:grid-cols-[200px_minmax(0,1fr)_110px_150px_110px_24px]';
+const distinct = (list, fn) => [...new Set(list.map(fn))];
 import { exportProductToExcel, exportAllProductsToExcel } from '../utils/exportUtils';
 
 // No hardcoded categories/industries — dynamic from database & user entries
@@ -94,7 +99,9 @@ export default function Products() {
   const canDelete = role === 'super_admin' || permissions?.products?.includes('delete');
 
   // Products state
-  const [products, setProducts] = useState([]);
+  const [products, setProducts] = useState([]); // flat list of every design (derived from groups)
+  const [groups, setGroups] = useState([]); // products grouped by dimension
+  const location = useLocation();
   const [loading, setLoading] = useState(true);
   const [totalCount, setTotalCount] = useState(0);
   const [page, setPage] = useState(1);
@@ -189,6 +196,9 @@ export default function Products() {
     category: '',
     material: '',
     colour: '',
+    ups: 1,
+    spacing: 'without',
+    across: 1,
     defaultUsageCycleDays: 30,
     status: 'active'
   });
@@ -414,37 +424,28 @@ export default function Products() {
   const fetchProducts = async () => {
     try {
       setLoading(true);
+      // Products are grouped by dimension on the server (one row per size)
       const params = {
-        page,
-        limit
+        sortBy: sortBy === 'latest' ? 'latest' : 'dim_asc'
       };
 
       if (search && search.trim()) params.search = search.trim();
-      if (categoryFilter) params.category = categoryFilter;
+      if (categoryFilter) params.industry = categoryFilter;
       if (statusFilter) params.status = statusFilter;
       if (unitFilter) params.unit = unitFilter;
-      if (sortBy) params.sort = sortBy;
 
-      const res = await api.get('/products', { params });
+      const res = await api.get('/products/unique-dimensions', { params });
+      const dims = Array.isArray(res.data?.dimensions) ? res.data.dimensions : [];
 
-      if (res.data) {
-        if (Array.isArray(res.data)) {
-          setProducts(res.data);
-          setTotalCount(res.data.length);
-          setTotalPages(1);
-        } else if (Array.isArray(res.data.products)) {
-          setProducts(res.data.products);
-          setTotalCount(res.data.total || res.data.products.length);
-          setTotalPages(res.data.pages || 1);
-        } else {
-          setProducts([]);
-          setTotalCount(0);
-        }
-      }
+      setGroups(dims);
+      setProducts(dims.flatMap((d) => d.products || []));
+      setTotalCount(res.data?.totalProducts || 0);
+      setTotalPages(1);
     } catch (err) {
       console.error('Error fetching products:', err);
       notify.error(err.response?.data?.message || 'Failed to fetch products');
       setProducts([]);
+      setGroups([]);
     } finally {
       setLoading(false);
     }
@@ -457,6 +458,28 @@ export default function Products() {
     }, 250);
     return () => clearTimeout(timer);
   }, [search, categoryFilter, statusFilter, unitFilter, sortBy, page]);
+
+  // Dimension page can ask us to open the edit / add modal
+  useEffect(() => {
+    const st = location.state;
+    if (!st || loading) return;
+    if (st.editProductId) {
+      const target = products.find((p) => p._id === st.editProductId);
+      if (target) {
+        handleOpenEdit(target);
+        navigate(location.pathname, { replace: true, state: null });
+      }
+    } else if (st.addDimension) {
+      handleOpenAdd();
+      setFormData((prev) => ({
+        ...prev,
+        widthMm: String(st.addDimension.widthMm ?? ''),
+        heightMm: String(st.addDimension.heightMm ?? ''),
+        unit: st.addDimension.unit || 'MM'
+      }));
+      navigate(location.pathname, { replace: true, state: null });
+    }
+  }, [location.state, loading, products]);
 
   // Reset page to 1 when filters change
   const handleFilterChange = (setter, val) => {
@@ -480,6 +503,9 @@ export default function Products() {
       category: '',
       material: '',
       colour: '',
+      ups: 1,
+      spacing: 'without',
+      across: 1,
       defaultUsageCycleDays: 30,
       status: 'active'
     });
@@ -499,6 +525,9 @@ export default function Products() {
       category: product.category || '',
       material: product.material || '',
       colour: product.colour || '',
+      ups: product.ups || 1,
+      spacing: product.spacing === 'with' ? 'with' : 'without',
+      across: product.across || 1,
       defaultUsageCycleDays: product.defaultUsageCycleDays || 30,
       status: product.status || 'active'
     });
@@ -634,6 +663,9 @@ export default function Products() {
       category: formData.category ? formData.category.trim() : 'General',
       material: formData.material ? formData.material.trim() : '',
       colour: formData.colour ? formData.colour.trim() : '',
+      ups: Number(formData.ups) || 1,
+      spacing: formData.spacing === 'with' ? 'with' : 'without',
+      across: Number(formData.across) || 1,
       defaultUsageCycleDays: Number(formData.defaultUsageCycleDays) || 30,
       status: formData.status || 'active'
     };
@@ -701,11 +733,9 @@ export default function Products() {
     const activeCount = products.filter((p) => p.status === 'active').length;
     const mmCount = products.filter((p) => (p.unit || 'MM').toUpperCase() === 'MM').length;
     const mtrCount = products.filter((p) => (p.unit || 'MM').toUpperCase() === 'MTR').length;
-    const uniqueDims = new Set(
-      products.map((p) => p.dimensionKey || `${p.widthMm}x${p.heightMm}`)
-    ).size;
+    const uniqueDims = groups.length;
     return { activeCount, mmCount, mtrCount, uniqueDims };
-  }, [products]);
+  }, [products, groups]);
 
   // Preview dimension computed live
   const previewDimKey = useMemo(() => {
@@ -859,7 +889,7 @@ export default function Products() {
               type="text"
               value={search}
               onChange={(e) => handleFilterChange(setSearch, e.target.value)}
-              placeholder="Search by product name, job, dimension (e.g. 4x45), material, or colour..."
+              placeholder="Search by dimension (e.g. 50x25), product, label name, or material..."
               className="w-full pl-10 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 font-medium focus:bg-white focus:border-red-500 focus:ring-1 focus:ring-red-500 transition"
             />
             {search && (
@@ -915,10 +945,10 @@ export default function Products() {
                     ? 'bg-white text-blue-700 shadow-2xs font-bold'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
-                title="Sort alphabetically (A–Z) by product name"
+                title="Sort sizes from smallest to largest"
               >
                 <ArrowDownAZ size={14} className={sortBy === 'alphabetical' ? 'text-blue-600' : 'text-slate-400'} />
-                <span>A–Z</span>
+                <span>By Size</span>
               </button>
               <button
                 type="button"
@@ -989,375 +1019,65 @@ export default function Products() {
           )}
         </div>
       ) : (
-        <div className="space-y-4">
-          {/* Desktop Table View */}
-          <div className="hidden md:block bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
-            <div className="overflow-x-auto scrollbar-hide">
-              <table className="w-full text-left border-collapse min-w-[1000px]">
-                <thead>
-                  <tr className="bg-slate-50/90 border-b border-slate-200/80 text-[11px] font-bold uppercase tracking-wider text-slate-500 whitespace-nowrap">
-                    <th className="py-3.5 px-4.5">Dimension</th>
-                    <th className="py-3.5 px-3 text-center">Unit</th>
-                    <th className="py-3.5 px-4.5">Product Name</th>
-                    <th className="py-3.5 px-4">Label Name</th>
-                    <th className="py-3.5 px-4">Material & Colour</th>
-                    <th className="py-3.5 px-4">Job Time</th>
-                    <th className="py-3.5 px-4">Industry</th>
-                    <th className="py-3.5 px-4.5 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 text-xs">
-                  {displayedProducts.map((p) => {
-                    const latestJobTime = p.jobTimes && p.jobTimes.length > 0
-                      ? [...p.jobTimes].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())[0]
-                      : null;
-
-                    return (
-                      <tr key={p._id} className="hover:bg-slate-50/80 transition-colors">
-                        {/* Dimension Badge */}
-                        <td className="py-3.5 px-4.5 whitespace-nowrap">
-                          <button
-                            type="button"
-                            onClick={() => handleOpenDetails(p)}
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-slate-900 text-white font-mono font-bold text-xs rounded-lg shadow-2xs border border-slate-800 hover:bg-slate-800 transition cursor-pointer"
-                            title="Click to view specifications & job time history"
-                          >
-                            <Ruler size={13} className="text-red-400 stroke-[2.5]" />
-                            <span>
-                              {p.widthMm > 0 || p.heightMm > 0
-                                ? `${p.widthMm} × ${p.heightMm} ${p.unit || 'MM'}`
-                                : (p.dimensionKey || 'N/A')}
-                            </span>
-                          </button>
-                        </td>
-
-                        {/* Size Unit Badge */}
-                        <td className="py-3.5 px-3 whitespace-nowrap text-center">
-                          <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold tracking-wider uppercase font-mono ${
-                            (p.unit || 'MM').toUpperCase() === 'MTR'
-                              ? 'bg-blue-50 text-blue-700 border border-blue-200/80'
-                              : 'bg-emerald-50 text-emerald-700 border border-emerald-200/80'
-                          }`}>
-                            {p.unit || 'MM'}
-                          </span>
-                        </td>
-
-                        {/* Product Friendly Name */}
-                        <td className="py-3.5 px-4.5">
-                          <button
-                            type="button"
-                            onClick={() => handleOpenDetails(p)}
-                            className="font-semibold text-slate-900 text-xs sm:text-sm hover:text-red-600 transition text-left cursor-pointer truncate max-w-[220px] block"
-                            title={p.name}
-                          >
-                            {p.name}
-                          </button>
-                        </td>
-
-                        {/* Job Name */}
-                        <td className="py-3.5 px-4 whitespace-nowrap">
-                          {p.jobName ? (
-                            <div className="flex items-center gap-1.5 text-slate-800 font-medium max-w-[160px] truncate" title={p.jobName}>
-                              <Briefcase size={13} className="text-slate-400 shrink-0" />
-                              <span className="truncate">{p.jobName}</span>
-                            </div>
-                          ) : (
-                            <span className="text-slate-300 font-normal">—</span>
-                          )}
-                        </td>
-
-                        {/* Material & Colour */}
-                        <td className="py-3.5 px-4 whitespace-nowrap">
-                          <div className="space-y-0.5">
-                            {p.material && (
-                              <div className="flex items-center gap-1.5 text-slate-700 font-medium">
-                                <Box size={12} className="text-slate-400 shrink-0" />
-                                <span>{p.material}</span>
-                              </div>
-                            )}
-                            {p.colour && (
-                              <div className="flex items-center gap-1.5 text-slate-500 text-[11px]">
-                                <Palette size={12} className="text-red-400 shrink-0" />
-                                <span>{p.colour}</span>
-                              </div>
-                            )}
-                            {!p.material && !p.colour && (
-                              <span className="text-slate-300 font-normal">—</span>
-                            )}
-                          </div>
-                        </td>
-
-                        {/* Job Time (Latest recorded completion time) */}
-                        <td className="py-3.5 px-4 whitespace-nowrap">
-                          {latestJobTime ? (
-                            <button
-                              type="button"
-                              onClick={() => handleOpenDetails(p)}
-                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold bg-red-50 text-red-700 hover:bg-red-100 border border-red-200/80 transition cursor-pointer font-mono group"
-                              title={`Latest: ${latestJobTime.timeSpent} on ${latestJobTime.date}. Click to view all ${p.jobTimes.length} entries.`}
-                            >
-                              <Clock size={12} className="text-red-500 stroke-[2.2] group-hover:scale-110 transition-transform" />
-                              <span>{latestJobTime.timeSpent}</span>
-                              <span className="text-[10px] text-red-500/80 font-sans font-semibold">
-                                ({p.jobTimes.length})
-                              </span>
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => handleOpenDetails(p)}
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium text-slate-400 hover:text-red-600 hover:bg-red-50 transition cursor-pointer"
-                              title="Log job time entry"
-                            >
-                              <Plus size={11} />
-                              <span>Log Time</span>
-                            </button>
-                          )}
-                        </td>
-
-                        {/* Category */}
-                        <td className="py-3.5 px-4 whitespace-nowrap">
-                          {p.category ? (
-                            <span className="inline-flex items-center px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200/70">
-                              {p.category}
-                            </span>
-                          ) : (
-                            <span className="text-slate-300 font-normal">—</span>
-                          )}
-                        </td>
-
-
-                        {/* Actions */}
-                        <td className="py-3.5 px-4.5 text-right whitespace-nowrap">
-                          <div className="inline-flex items-center gap-1">
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              title="Export Product Details to Excel (.xlsx)"
-                              loading={exportingProductId === p._id}
-                              disabled={exportingProductId !== null}
-                              onClick={() => handleExportProduct(p)}
-                              className="text-slate-500 hover:text-emerald-600 hover:bg-emerald-50"
-                            >
-                              <FileSpreadsheet size={15} />
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              title="Job Time Management"
-                              onClick={() => handleOpenDetails(p)}
-                              className="text-slate-500 hover:text-red-600 hover:bg-red-50"
-                            >
-                              <Timer size={15} />
-                            </Button>
-                            {canEdit && (
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                title="Edit Product"
-                                onClick={() => handleOpenEdit(p)}
-                                className="text-slate-500 hover:text-indigo-600 hover:bg-indigo-50"
-                              >
-                                <Edit2 size={15} />
-                              </Button>
-                            )}
-                            {canDelete && (
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                title="Delete Product"
-                                onClick={() => handleDelete(p)}
-                                className="text-slate-500 hover:text-red-600 hover:bg-red-50"
-                              >
-                                <Trash2 size={15} />
-                              </Button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
+          <div className={`hidden md:grid ${GROUP_GRID} gap-4 px-5 py-3 bg-slate-50/90 border-b border-slate-200/80 text-[11px] font-bold uppercase tracking-wider text-slate-500`}>
+            <span>Dimension</span>
+            <span>Designs</span>
+            <span className="text-center">UPS</span>
+            <span className="text-center">Spacing</span>
+            <span className="text-center">Across</span>
+            <span />
           </div>
 
-          {/* Mobile Card List View */}
-          <div className="md:hidden space-y-3">
-            {displayedProducts.map((p) => {
-              const latestJobTime = p.jobTimes && p.jobTimes.length > 0
-                ? [...p.jobTimes].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())[0]
-                : null;
-
+          <div className="divide-y divide-slate-100">
+            {groups.map((g) => {
+              const names = [...new Set(g.products.map((p) => p.name).filter(Boolean))];
+              const upsList = distinct(g.products, (p) => formatUps(p.ups));
+              const spacingList = distinct(g.products, (p) => formatSpacing(p.spacing));
+              const acrossList = distinct(g.products, (p) => formatAcross(p.across));
               return (
-                <div
-                  key={p._id}
-                  className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-2xs space-y-3"
+                <button
+                  key={`${g.dimensionKey}-${g.unit}`}
+                  type="button"
+                  onClick={() => navigate(`/products/dimension/${encodeURIComponent(g.dimensionKey)}`)}
+                  className={`w-full text-left px-4 sm:px-5 py-3.5 grid grid-cols-1 ${GROUP_GRID} gap-2 md:gap-4 items-center hover:bg-slate-50 transition-colors cursor-pointer group`}
+                  title="Open all designs and production details for this size"
                 >
-                  {/* Card Header: Dimension & Status */}
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleOpenDetails(p)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 bg-slate-900 text-white font-mono font-bold text-xs rounded-lg shadow-2xs"
-                      >
-                        <Ruler size={13} className="text-red-400 stroke-[2.5]" />
-                        {p.widthMm > 0 || p.heightMm > 0
-                          ? `${p.widthMm} × ${p.heightMm} ${p.unit || 'MM'}`
-                          : (p.dimensionKey || 'N/A')}
-                      </button>
-                      <span className={`px-2 py-0.5 rounded text-[10px] font-bold font-mono uppercase ${
-                        (p.unit || 'MM').toUpperCase() === 'MTR'
-                          ? 'bg-blue-50 text-blue-700 border border-blue-200'
-                          : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                      }`}>
-                        {p.unit || 'MM'}
-                      </span>
-                    </div>
-                  </div>
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-slate-900 text-white font-mono font-bold text-xs rounded-lg border border-slate-800 w-fit">
+                    <Ruler size={13} className="text-red-400 stroke-[2.5]" />
+                    {g.displayDimension}
+                  </span>
 
-                  {/* Product Name & Job Name */}
-                  <div className="space-y-1">
-                    <h3
-                      onClick={() => handleOpenDetails(p)}
-                      className="font-semibold text-slate-900 text-sm hover:text-red-600 transition cursor-pointer"
-                    >
-                      {p.name}
-                    </h3>
-                    {p.jobName && (
-                      <p className="text-xs text-slate-600 flex items-center gap-1">
-                        <Briefcase size={12} className="text-slate-400" />
-                        <span>{p.jobName}</span>
-                      </p>
-                    )}
-                  </div>
-
-                  {/* Badges: Material, Colour, Category */}
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {p.material && (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-100 text-slate-700">
-                        <Box size={11} className="text-slate-400" />
-                        {p.material}
-                      </span>
-                    )}
-                    {p.colour && (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-red-50 text-red-700">
-                        <Palette size={11} className="text-red-500" />
-                        {p.colour}
-                      </span>
-                    )}
-                    {p.category && (
-                      <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-100 text-slate-600">
-                        {p.category}
-                      </span>
-                    )}
-                  </div>
-
-                  {/* Latest Job Time Row on Mobile */}
-                  <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs">
-                    <span className="text-[10px] uppercase font-semibold text-slate-400 flex items-center gap-1">
-                      <Timer size={11} /> Latest Job Time
+                  <span className="min-w-0">
+                    <span className="block text-sm font-semibold text-slate-900">
+                      {g.productCount} {g.productCount === 1 ? 'design' : 'designs'}
                     </span>
-                    {latestJobTime ? (
-                      <button
-                        type="button"
-                        onClick={() => handleOpenDetails(p)}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-xs font-bold bg-red-50 text-red-700 border border-red-200/80 font-mono"
-                      >
-                        <Clock size={11} className="text-red-500" />
-                        <span>{latestJobTime.timeSpent}</span>
-                        <span className="text-[10px] text-slate-400 font-sans font-normal">
-                          ({p.jobTimes.length})
-                        </span>
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => handleOpenDetails(p)}
-                        className="text-[11px] text-red-600 font-semibold hover:underline flex items-center gap-0.5 cursor-pointer"
-                      >
-                        <Plus size={11} /> Log Time
-                      </button>
-                    )}
-                  </div>
+                    <span className="block text-xs text-slate-500 truncate">
+                      {names.slice(0, 3).join(', ')}
+                      {names.length > 3 ? ` +${names.length - 3} more` : ''}
+                    </span>
+                  </span>
 
-                  {/* Details Footer */}
-                  <div className="pt-2 border-t border-slate-100 flex items-center justify-end text-xs">
-                    <div className="flex items-center gap-1">
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        title="Export to Excel (.xlsx)"
-                        loading={exportingProductId === p._id}
-                        disabled={exportingProductId !== null}
-                        onClick={() => handleExportProduct(p)}
-                        className="text-slate-500 hover:text-emerald-600 hover:bg-emerald-50"
-                      >
-                        <FileSpreadsheet size={15} />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        title="Job Time Management"
-                        onClick={() => handleOpenDetails(p)}
-                        className="text-slate-500 hover:text-red-600 hover:bg-red-50"
-                      >
-                        <Timer size={15} />
-                      </Button>
-                      {canEdit && (
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => handleOpenEdit(p)}
-                          className="text-slate-500 hover:text-indigo-600 hover:bg-indigo-50"
-                        >
-                          <Edit2 size={15} />
-                        </Button>
-                      )}
-                      {canDelete && (
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => handleDelete(p)}
-                          className="text-slate-500 hover:text-red-600 hover:bg-red-50"
-                        >
-                          <Trash2 size={15} />
-                        </Button>
-                      )}
-                    </div>
-                  </div>
-                </div>
+                  <span className="flex flex-wrap md:justify-center gap-1.5 text-xs font-semibold text-slate-700">
+                    <span className="md:hidden text-[11px] font-bold uppercase text-slate-400">UPS:</span>
+                    {upsList.join(', ')}
+                  </span>
+
+                  <span className="flex flex-wrap md:justify-center gap-1.5 text-xs font-semibold text-slate-700">
+                    <span className="md:hidden text-[11px] font-bold uppercase text-slate-400">Spacing:</span>
+                    {spacingList.join(', ')}
+                  </span>
+
+                  <span className="flex flex-wrap md:justify-center gap-1.5 text-xs font-semibold text-slate-700">
+                    <span className="md:hidden text-[11px] font-bold uppercase text-slate-400">Across:</span>
+                    {acrossList.join(', ')}
+                  </span>
+
+                  <ChevronRight size={18} className="hidden md:block text-slate-300 group-hover:text-slate-700 transition" />
+                </button>
               );
             })}
           </div>
-
-          {/* Pagination */}
-          {totalPages > 1 && (
-            <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-2xs flex items-center justify-between text-xs text-slate-600">
-              <span className="font-medium">
-                Page {page} of {totalPages} ({totalCount} total)
-              </span>
-              <div className="flex items-center gap-1.5">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={page <= 1}
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                >
-                  Previous
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={page >= totalPages}
-                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                >
-                  Next
-                </Button>
-              </div>
-            </div>
-          )}
         </div>
       )}
 
@@ -1488,6 +1208,12 @@ export default function Products() {
                   </span>
                 </div>
               )}
+
+              {/* UPS / Spacing / Across */}
+              <LayoutFields
+                value={{ ups: formData.ups, spacing: formData.spacing, across: formData.across }}
+                onChange={(layout) => setFormData((prev) => ({ ...prev, ...layout }))}
+              />
 
               {/* Row 3: Label Name & Category */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">

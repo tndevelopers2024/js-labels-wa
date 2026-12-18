@@ -17,6 +17,7 @@ import {
   DollarSign,
   Maximize2
 } from 'lucide-react';
+import { LayoutFields } from './ProductLayoutFields';
 import CustomDatePicker from './ui/DatePicker';
 import SelectOrCreate from './ui/SelectOrCreate';
 import Button from './ui/Button';
@@ -268,6 +269,9 @@ function InlineNewProductForm({ prefillName, onProductCreated, onCancel, product
     material: 'Chromo Paper',
     colour: 'White',
     unitPrice: '',
+    ups: 1,
+    spacing: 'without',
+    across: 1,
     defaultUsageCycleDays: 30,
     notes: ''
   });
@@ -343,6 +347,9 @@ function InlineNewProductForm({ prefillName, onProductCreated, onCancel, product
         material: form.material.trim(),
         colour: form.colour.trim(),
         unitPrice: form.unitPrice !== '' ? parseFloat(form.unitPrice) : null,
+        ups: form.ups,
+        spacing: form.spacing,
+        across: form.across,
         defaultUsageCycleDays: parseInt(form.defaultUsageCycleDays, 10) || 30,
         notes: form.notes.trim(),
         status: 'active'
@@ -523,6 +530,12 @@ function InlineNewProductForm({ prefillName, onProductCreated, onCancel, product
             <Ruler size={16} className="text-red-400 shrink-0" />
           </div>
         </div>
+
+        {/* UPS / Spacing / Across */}
+        <LayoutFields
+          value={{ ups: form.ups, spacing: form.spacing, across: form.across }}
+          onChange={(layout) => setForm((prev) => ({ ...prev, ...layout }))}
+        />
 
         {/* Row 4: Material & Colour */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

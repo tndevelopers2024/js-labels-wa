@@ -20,6 +20,7 @@ import {
   FileSpreadsheet
 } from 'lucide-react';
 import Button from './ui/Button';
+import { formatUps, formatSpacing, formatAcross } from './ProductLayoutFields';
 import CustomDatePicker from './ui/DatePicker';
 import { useNotification } from '../context/NotificationContext';
 import { useConfirm } from '../context/ConfirmContext';
@@ -269,6 +270,18 @@ export default function ProductDetailsModal({
               <p className="font-bold text-slate-900 truncate">
                 {product.unit || 'MM'}
               </p>
+            </div>
+            <div className="space-y-0.5">
+              <span className="text-[10px] uppercase font-semibold text-slate-400 flex items-center gap-1">UPS</span>
+              <p className="font-semibold text-slate-900 truncate">{formatUps(product.ups)}</p>
+            </div>
+            <div className="space-y-0.5">
+              <span className="text-[10px] uppercase font-semibold text-slate-400 flex items-center gap-1">Spacing</span>
+              <p className="font-semibold text-slate-900 truncate">{formatSpacing(product.spacing)}</p>
+            </div>
+            <div className="space-y-0.5">
+              <span className="text-[10px] uppercase font-semibold text-slate-400 flex items-center gap-1">Across</span>
+              <p className="font-semibold text-slate-900 truncate">{formatAcross(product.across)}</p>
             </div>
             <div className="space-y-0.5">
               <span className="text-[10px] uppercase font-semibold text-slate-400 flex items-center gap-1">

@@ -19,6 +19,7 @@ import LostOrders from './pages/LostOrders';
 import LostLeads from './pages/LostLeads';
 import Products from './pages/Products';
 import UniqueDimensions from './pages/UniqueDimensions';
+import ProductDimensionDetails from './pages/ProductDimensionDetails';
 import ProductIndustries from './pages/ProductIndustries';
 import Production from './pages/Production';
 import ProductionDimensionDetails from './pages/ProductionDimensionDetails';
@@ -179,6 +180,14 @@ export default function App() {
                   element={
                     <RoleGuard module="products">
                       <Products />
+                    </RoleGuard>
+                  }
+                />
+                <Route
+                  path="/products/dimension/:dimensionKey"
+                  element={
+                    <RoleGuard module="products">
+                      <ProductDimensionDetails />
                     </RoleGuard>
                   }
                 />
