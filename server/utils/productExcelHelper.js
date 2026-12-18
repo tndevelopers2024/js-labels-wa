@@ -74,6 +74,15 @@ function parseProductsFromExcelWorkbook(workbook) {
       if ((text.includes('price') || text.includes('rate') || text.includes('unitprice')) && !candidateMap.price) {
         candidateMap.price = colNumber;
       }
+      if (text === 'ups' && !candidateMap.ups) {
+        candidateMap.ups = colNumber;
+      }
+      if (text.includes('spacing') && !candidateMap.spacing) {
+        candidateMap.spacing = colNumber;
+      }
+      if ((text === 'across' || text === 'columns' || text === 'cols') && !candidateMap.across) {
+        candidateMap.across = colNumber;
+      }
       if ((text.includes('cycle') || text.includes('usagecycledays')) && !candidateMap.cycle) {
         candidateMap.cycle = colNumber;
       }
@@ -128,6 +137,9 @@ function parseProductsFromExcelWorkbook(workbook) {
     const rawNotes = getCleanCellString(row.getCell(headerMap.notes).value);
     const rawPrice = headerMap.price ? row.getCell(headerMap.price).value : null;
     const rawCycle = headerMap.cycle ? row.getCell(headerMap.cycle).value : null;
+    const rawUps = headerMap.ups ? getCleanCellString(row.getCell(headerMap.ups).value) : '';
+    const rawSpacing = headerMap.spacing ? getCleanCellString(row.getCell(headerMap.spacing).value).toLowerCase() : '';
+    const rawAcross = headerMap.across ? getCleanCellString(row.getCell(headerMap.across).value) : '';
 
     // Determine unit: MM or MTR
     let finalUnit = 'MM';
@@ -186,6 +198,14 @@ function parseProductsFromExcelWorkbook(workbook) {
       ? Number(cleanCycle)
       : 30;
 
+    // Parse UPS / Across (e.g. "2UPS", "3A", 4) and Spacing ("With Spacing" / "Without Spacing")
+    const upsNum = parseInt(rawUps.replace(/\D/g, ''), 10);
+    const acrossNum = parseInt(rawAcross.replace(/\D/g, ''), 10);
+    let spacingVal = null;
+    if (rawSpacing) {
+      spacingVal = rawSpacing.startsWith('without') || rawSpacing === 'no' ? 'without' : 'with';
+    }
+
     parsedProducts.push({
       rowNumber,
       name: rawName,
@@ -199,6 +219,9 @@ function parseProductsFromExcelWorkbook(workbook) {
       status,
       unitPrice,
       defaultUsageCycleDays,
+      ups: upsNum > 0 ? upsNum : null,
+      spacing: spacingVal,
+      across: acrossNum > 0 ? acrossNum : null,
       notes: rawNotes
     });
   }
@@ -232,7 +255,7 @@ function generateProductsExcelWorkbook(products, { title = 'JS LABELS — PRODUC
   });
 
   // Title Row
-  sheet.mergeCells('A1:L1');
+  sheet.mergeCells('A1:O1');
   const titleCell = sheet.getCell('A1');
   titleCell.value = title;
   titleCell.font = titleFont;
@@ -241,7 +264,7 @@ function generateProductsExcelWorkbook(products, { title = 'JS LABELS — PRODUC
   sheet.getRow(1).height = 32;
 
   // Subtitle Row
-  sheet.mergeCells('A2:L2');
+  sheet.mergeCells('A2:O2');
   const subCell = sheet.getCell('A2');
   const nowStr = new Date().toLocaleDateString('en-IN', {
     day: '2-digit',
@@ -258,6 +281,8 @@ function generateProductsExcelWorkbook(products, { title = 'JS LABELS — PRODUC
 
   sheet.getRow(3).height = 8; // Spacing
 
+  const CENTERED_COLS = [1, 3, 4, 5, 11, 12, 13, 14];
+
   // Header Row
   const headers = [
     '#',
@@ -270,6 +295,9 @@ function generateProductsExcelWorkbook(products, { title = 'JS LABELS — PRODUC
     'Category',
     'Material',
     'Colour',
+    'UPS',
+    'Spacing',
+    'Across',
     'Status',
     'Check Notes'
   ];
@@ -283,8 +311,8 @@ function generateProductsExcelWorkbook(products, { title = 'JS LABELS — PRODUC
     cell.border = thinBorder;
     cell.alignment = {
       vertical: 'middle',
-      horizontal: [1, 3, 4, 5, 11].includes(colIdx) ? 'center' : 'left',
-      indent: [1, 3, 4, 5, 11].includes(colIdx) ? 0 : 1
+      horizontal: CENTERED_COLS.includes(colIdx) ? 'center' : 'left',
+      indent: CENTERED_COLS.includes(colIdx) ? 0 : 1
     };
   });
 
@@ -309,6 +337,9 @@ function generateProductsExcelWorkbook(products, { title = 'JS LABELS — PRODUC
       p.category || 'General',
       p.material || '—',
       p.colour || '—',
+      `${p.ups || 1}UPS`,
+      p.spacing === 'with' ? 'With Spacing' : 'Without Spacing',
+      `${p.across || 1}A`,
       (p.status || 'active').toUpperCase(),
       p.notes || ''
     ];
@@ -320,8 +351,8 @@ function generateProductsExcelWorkbook(products, { title = 'JS LABELS — PRODUC
       cell.border = thinBorder;
       cell.alignment = {
         vertical: 'middle',
-        horizontal: [1, 3, 4, 5, 11].includes(colIdx) ? 'center' : 'left',
-        indent: [1, 3, 4, 5, 11].includes(colIdx) ? 0 : 1
+        horizontal: CENTERED_COLS.includes(colIdx) ? 'center' : 'left',
+        indent: CENTERED_COLS.includes(colIdx) ? 0 : 1
       };
 
       // Highlight unit column
@@ -334,7 +365,7 @@ function generateProductsExcelWorkbook(products, { title = 'JS LABELS — PRODUC
       }
 
       // Highlight status
-      if (colIdx === 11) {
+      if (colIdx === 14) {
         const isAct = (p.status || 'active').toLowerCase() === 'active';
         cell.font = { name: 'Segoe UI', size: 9, bold: true, color: { argb: isAct ? 'FF059669' : 'FFDC2626' } };
       }
@@ -352,8 +383,11 @@ function generateProductsExcelWorkbook(products, { title = 'JS LABELS — PRODUC
     { key: 'H', width: 18 }, // Category
     { key: 'I', width: 28 }, // Material
     { key: 'J', width: 16 }, // Colour
-    { key: 'K', width: 12 }, // Status
-    { key: 'L', width: 36 }  // Notes
+    { key: 'K', width: 9 },  // UPS
+    { key: 'L', width: 18 }, // Spacing
+    { key: 'M', width: 9 },  // Across
+    { key: 'N', width: 12 }, // Status
+    { key: 'O', width: 36 }  // Notes
   ];
 
   return workbook;

@@ -2,6 +2,13 @@ const mongoose = require('mongoose');
 const ExcelJS = require('exceljs');
 const Order = require('../models/Order');
 const Product = require('../models/Product');
+
+// UPS / Spacing / Across values for exports & API payloads
+const layoutCells = (p = {}) => [
+  `${p.ups > 0 ? p.ups : 1}UPS`,
+  p.spacing === 'with' ? 'With Spacing' : 'Without Spacing',
+  `${p.across > 0 ? p.across : 1}A`
+];
 const Customer = require('../models/Customer');
 
 const MONTH_NAMES = [
@@ -319,6 +326,9 @@ async function computeAllForecastsEngine(trailingMonthsCount = 2, targetDate = n
           widthMm: pCatalog.widthMm || null,
           heightMm: pCatalog.heightMm || null,
           unitPrice: pCatalog.unitPrice ?? null,
+          ups: pCatalog.ups || 1,
+          spacing: pCatalog.spacing || 'without',
+          across: pCatalog.across || 1,
           currentMonthSoldQty: pb.currentMonthSoldQty || 0,
           currentMonthRevenue: pb.currentMonthRevenue || 0,
           currentMonthOrderCount: pb.currentMonthOrderCount || 0,
@@ -1258,7 +1268,7 @@ const exportAllProductionExcel = async (req, res) => {
       views: [{ state: 'frozen', xSplit: 0, ySplit: 4, showGridLines: true }]
     });
 
-    ws1.mergeCells('A1:N1');
+    ws1.mergeCells('A1:Q1');
     const t1 = ws1.getCell('A1');
     t1.value = 'JS LABELS — COMPLETE PRODUCT PRODUCTION & DEMAND FORECAST REPORT';
     t1.font = titleFont;
@@ -1266,7 +1276,7 @@ const exportAllProductionExcel = async (req, res) => {
     t1.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
     ws1.getRow(1).height = 32;
 
-    ws1.mergeCells('A2:N2');
+    ws1.mergeCells('A2:Q2');
     const s1 = ws1.getCell('A2');
     s1.value = `Planning Horizon: Trailing ${N} Months  |  Upcoming Forecast Period: ${forecastForMonth}  |  Live Sales Month: ${currentMonthFormatted}  |  Total Products: ${productsList.length}  |  Exported: ${now.toLocaleString('en-IN')}`;
     s1.font = { name: 'Segoe UI', size: 9, italic: true, color: { argb: 'FFCBD5E1' } };
@@ -1290,7 +1300,10 @@ const exportAllProductionExcel = async (req, res) => {
       { name: `Confirmed Orders (${currentMonthFormatted})`, width: 18, align: 'center' },
       { name: `Trailing Avg/Mo`, width: 18, align: 'right' },
       { name: `Trailing Total Qty`, width: 18, align: 'right' },
-      { name: 'Top Customer Demand Drivers', width: 35, align: 'left' }
+      { name: 'Top Customer Demand Drivers', width: 35, align: 'left' },
+      { name: 'UPS', width: 10, align: 'center' },
+      { name: 'Spacing', width: 18, align: 'center' },
+      { name: 'Across', width: 10, align: 'center' }
     ];
 
     const hRow1 = ws1.getRow(4);
@@ -1336,7 +1349,8 @@ const exportAllProductionExcel = async (req, res) => {
         p.currentMonthOrderCount || 0,
         p.averagePerMonth != null ? p.averagePerMonth : '—',
         p.sumTrailing || 0,
-        p.topContributingCustomers || '—'
+        p.topContributingCustomers || '—',
+        ...layoutCells(productCatalogMap[p.productName])
       ];
 
       rowValues.forEach((val, cIdx) => {
@@ -1590,6 +1604,8 @@ const exportProductProductionExcel = async (req, res) => {
     const specRows = [
       ['Product Friendly Name', cleanProdName, 'Category', productBreakdown.category || 'Label'],
       ['Dimension Key', `[${cleanDimKey}]`, 'Dimension Size (mm)', formatDim(cleanDimKey)],
+      ['UPS', layoutCells(prodDoc || {})[0], 'Spacing', layoutCells(prodDoc || {})[1]],
+      ['Across', layoutCells(prodDoc || {})[2], 'Size Unit', (prodDoc?.unit || 'MM').toUpperCase()],
       ['Planning Horizon', `Trailing ${N} Completed Months`, 'Upcoming Planning Month', dimForecast.forecastForMonth || 'Upcoming Month'],
       ['Upcoming Demand Forecast', productBreakdown.forecastRangeHigh != null ? `~${productBreakdown.forecastRangeHigh.toLocaleString('en-IN')} Labels` : 'Insufficient History', 'Live Month Progress', `${dimForecast.currentMonth || 'Current Month'} (${(productBreakdown.currentMonthSoldQty || 0).toLocaleString('en-IN')} Sold)`]
     ];
@@ -1884,7 +1900,7 @@ const exportDimensionProductionExcel = async (req, res) => {
     ws.getRow(curRowIdx).height = 24;
     curRowIdx++;
 
-    const varHeaders = ['#', 'Product Name', 'Label Name', 'Industry', 'Material & Colour', 'This Month Sold', 'Upcoming Forecast'];
+    const varHeaders = ['#', 'Product Name', 'Label Name', 'Industry', 'Material', 'Colour', 'UPS', 'Spacing', 'Across', 'This Month Sold', 'Upcoming Forecast'];
     const hRowVar = ws.getRow(curRowIdx);
     hRowVar.height = 24;
     varHeaders.forEach((h, idx) => {
@@ -1893,7 +1909,7 @@ const exportDimensionProductionExcel = async (req, res) => {
       cell.font = { name: 'Segoe UI', size: 9.5, bold: true, color: { argb: 'FF0F172A' } };
       cell.fill = sectionFill;
       cell.border = thinBorder;
-      cell.alignment = { vertical: 'middle', horizontal: idx >= 5 ? 'right' : 'left' };
+      cell.alignment = { vertical: 'middle', horizontal: idx >= 9 ? 'right' : (idx >= 6 ? 'center' : 'left') };
     });
     curRowIdx++;
 
@@ -1907,7 +1923,9 @@ const exportDimensionProductionExcel = async (req, res) => {
           v.productName || '—',
           v.labelName || '—',
           v.category || 'General',
-          `${v.material} / ${v.colour}`,
+          v.material || '—',
+          v.colour || '—',
+          ...layoutCells(v),
           v.currentMonthSoldQty || 0,
           v.forecastRangeHigh != null ? `~${v.forecastRangeHigh.toLocaleString('en-IN')}` : 'Insufficient Data'
         ];
@@ -1916,14 +1934,14 @@ const exportDimensionProductionExcel = async (req, res) => {
           cell.value = val;
           cell.font = { name: 'Segoe UI', size: 9.5, color: { argb: 'FF1E293B' } };
           cell.border = thinBorder;
-          cell.alignment = { vertical: 'middle', horizontal: cIdx >= 5 ? 'right' : 'left' };
-          if (cIdx === 5 && typeof val === 'number') cell.numFmt = '#,##0';
+          cell.alignment = { vertical: 'middle', horizontal: cIdx >= 9 ? 'right' : (cIdx >= 6 ? 'center' : 'left') };
+          if (cIdx === 9 && typeof val === 'number') cell.numFmt = '#,##0';
         });
         curRowIdx++;
       });
     } else {
       const row = ws.getRow(curRowIdx);
-      ws.mergeCells(`A${curRowIdx}:G${curRowIdx}`);
+      ws.mergeCells(`A${curRowIdx}:K${curRowIdx}`);
       row.getCell('A').value = 'No specific product variants recorded under this dimension.';
       row.getCell('A').font = { name: 'Segoe UI', size: 9, italic: true, color: { argb: 'FF64748B' } };
       row.height = 20;

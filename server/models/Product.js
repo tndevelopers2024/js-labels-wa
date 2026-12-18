@@ -20,6 +20,10 @@ const productSchema = new mongoose.Schema({
   material: { type: String, trim: true, default: '' },
   colour: { type: String, trim: true, default: '' },
   category: { type: String, trim: true, default: 'General' },
+  // Production layout: UPS (labels per repeat), spacing between labels, and number of labels across the roll width
+  ups: { type: Number, default: 1, min: 1 },
+  spacing: { type: String, enum: ['with', 'without'], default: 'without' },
+  across: { type: Number, default: 1, min: 1 },
   defaultUsageCycleDays: { type: Number, default: 30 },
   unitPrice: { type: Number, required: false, default: null },
   description: { type: String, trim: true, default: '' },

@@ -198,6 +198,9 @@ const importProductsExcel = async (req, res) => {
         existing.notes = item.notes || existing.notes;
         if (item.unitPrice != null) existing.unitPrice = item.unitPrice;
         if (item.defaultUsageCycleDays != null) existing.defaultUsageCycleDays = item.defaultUsageCycleDays;
+        if (item.ups != null) existing.ups = item.ups;
+        if (item.spacing) existing.spacing = item.spacing;
+        if (item.across != null) existing.across = item.across;
 
         await existing.save();
         updatedCount++;
@@ -214,7 +217,10 @@ const importProductsExcel = async (req, res) => {
           status: item.status,
           notes: item.notes,
           unitPrice: item.unitPrice,
-          defaultUsageCycleDays: item.defaultUsageCycleDays
+          defaultUsageCycleDays: item.defaultUsageCycleDays,
+          ups: item.ups != null ? item.ups : 1,
+          spacing: item.spacing || 'without',
+          across: item.across != null ? item.across : 1
         });
         await newProduct.save();
         createdCount++;
@@ -253,6 +259,20 @@ const getProductById = async (req, res) => {
   }
 };
 
+// Normalise production layout inputs (UPS / Spacing / Across)
+const toPositiveInt = (value, fallback = 1) => {
+  const n = parseInt(String(value ?? '').replace(/\D/g, ''), 10);
+  return !isNaN(n) && n > 0 ? n : fallback;
+};
+const normalizeSpacing = (value, fallback = 'without') => {
+  const v = String(value ?? '').trim().toLowerCase();
+  if (!v) return fallback;
+  if (v.startsWith('without') || v === 'no' || v === 'false') return 'without';
+  if (v.startsWith('with') || v === 'yes' || v === 'true') return 'with';
+  return fallback;
+};
+const spacingLabel = (value) => (value === 'with' ? 'With Spacing' : 'Without Spacing');
+
 // POST /api/products
 const createProduct = async (req, res) => {
   try {
@@ -269,7 +289,10 @@ const createProduct = async (req, res) => {
       defaultUsageCycleDays,
       unitPrice,
       notes,
-      status
+      status,
+      ups,
+      spacing,
+      across
     } = req.body;
 
     if (!name || !name.trim()) {
@@ -336,6 +359,9 @@ const createProduct = async (req, res) => {
       material: finalMaterial,
       colour: finalColour,
       category: category ? category.trim() : 'General',
+      ups: toPositiveInt(ups),
+      spacing: normalizeSpacing(spacing),
+      across: toPositiveInt(across),
       defaultUsageCycleDays: parsedUsageCycle,
       unitPrice: isNaN(parsedUnitPrice) ? null : parsedUnitPrice,
       notes: (notes || '').trim(),
@@ -371,7 +397,10 @@ const updateProduct = async (req, res) => {
       defaultUsageCycleDays,
       unitPrice,
       notes,
-      status
+      status,
+      ups,
+      spacing,
+      across
     } = req.body;
 
     const product = await Product.findById(id);
@@ -434,6 +463,10 @@ const updateProduct = async (req, res) => {
     if (notes !== undefined) {
       product.notes = notes ? notes.trim() : '';
     }
+
+    if (ups !== undefined) product.ups = toPositiveInt(ups, product.ups || 1);
+    if (spacing !== undefined) product.spacing = normalizeSpacing(spacing, product.spacing || 'without');
+    if (across !== undefined) product.across = toPositiveInt(across, product.across || 1);
 
     if (defaultUsageCycleDays !== undefined) {
       const parsedCycleDays = Number(defaultUsageCycleDays);
@@ -681,6 +714,8 @@ const exportProductExcel = async (req, res) => {
       ['Size Unit', unit, 'Category', product.category || 'General'],
       ['Label Name', product.jobName || '—', 'Colour', product.colour || '—'],
       ['Material', product.material || '—', 'Status', (product.status || 'active').toUpperCase()],
+      ['UPS', `${product.ups || 1}UPS`, 'Spacing', spacingLabel(product.spacing)],
+      ['Across', `${product.across || 1}A`, 'Size Unit', unit],
       ['Default Usage Cycle', `${product.defaultUsageCycleDays || 30} Days`, 'Unit Price', product.unitPrice ? `₹${product.unitPrice}` : '—'],
       ['Total Job Time Records', `${sortedTimes.length} Logged`, 'Latest Job Time', latestTime ? `${latestTime.timeSpent} (on ${latestTime.date})` : 'None Logged'],
       ['Created At', product.createdAt ? new Date(product.createdAt).toLocaleString('en-IN') : '—', 'Last Updated', product.updatedAt ? new Date(product.updatedAt).toLocaleString('en-IN') : '—']
@@ -894,11 +929,14 @@ const exportProductExcel = async (req, res) => {
 // GET /api/products/unique-dimensions
 const getUniqueDimensions = async (req, res) => {
   try {
-    const { search, unit, industry, sortBy = 'products_desc' } = req.query;
+    const { search, unit, industry, status, sortBy = 'products_desc' } = req.query;
 
     const matchQuery = { deleted: { $ne: true } };
     if (unit && unit.trim() && unit !== 'all') {
       matchQuery.unit = unit.trim().toUpperCase();
+    }
+    if (status && ['active', 'inactive'].includes(status)) {
+      matchQuery.status = status;
     }
     if (industry && industry.trim() && industry !== 'all') {
       matchQuery.category = industry.trim();
@@ -908,12 +946,11 @@ const getUniqueDimensions = async (req, res) => {
       { $match: matchQuery },
       {
         $group: {
-          _id: {
-            dimensionKey: '$dimensionKey',
-            widthMm: '$widthMm',
-            heightMm: '$heightMm',
-            unit: '$unit'
-          },
+          // One group per dimension key (the key already encodes MTR sizes)
+          _id: { dimensionKey: '$dimensionKey' },
+          widthMm: { $first: '$widthMm' },
+          heightMm: { $first: '$heightMm' },
+          unit: { $first: '$unit' },
           productCount: { $sum: 1 },
           industries: { $addToSet: '$category' },
           materials: { $addToSet: '$material' },
@@ -930,7 +967,15 @@ const getUniqueDimensions = async (req, res) => {
               heightMm: '$heightMm',
               unit: '$unit',
               dimensionKey: '$dimensionKey',
-              unitPrice: '$unitPrice'
+              unitPrice: '$unitPrice',
+              status: '$status',
+              notes: '$notes',
+              defaultUsageCycleDays: '$defaultUsageCycleDays',
+              jobTimes: '$jobTimes',
+              ups: '$ups',
+              spacing: '$spacing',
+              across: '$across',
+              updatedAt: '$updatedAt'
             }
           }
         }
@@ -938,11 +983,11 @@ const getUniqueDimensions = async (req, res) => {
     ]);
 
     let dimensions = rawAgg.map(item => {
-      const w = item._id.widthMm || 0;
-      const h = item._id.heightMm || 0;
-      const u = item._id.unit || 'MM';
+      const w = item.widthMm || 0;
+      const h = item.heightMm || 0;
+      const u = item.unit || 'MM';
       const key = item._id.dimensionKey || (w && h ? `${w}x${h}` : 'N/A');
-      const display = (w > 0 || h > 0) ? `${w} × ${h} ${u}` : (key || 'N/A');
+      const display = (w > 0 || h > 0) ? `${w} × ${h} ${u}` : (key === 'N/A' ? 'No dimension' : key);
       const area = w * h;
 
       return {
@@ -956,7 +1001,11 @@ const getUniqueDimensions = async (req, res) => {
         industries: (item.industries || []).filter(Boolean),
         materials: (item.materials || []).filter(Boolean),
         colours: (item.colours || []).filter(Boolean),
-        products: item.products || []
+        products: item.products || [],
+        lastUpdated: (item.products || []).reduce((max, p) => {
+          const t = p.updatedAt ? new Date(p.updatedAt).getTime() : 0;
+          return t > max ? t : max;
+        }, 0)
       };
     });
 
@@ -974,7 +1023,8 @@ const getUniqueDimensions = async (req, res) => {
     // Sort
     dimensions.sort((a, b) => {
       if (sortBy === 'products_asc') return a.productCount - b.productCount;
-      if (sortBy === 'dim_asc') return a.area - b.area;
+      if (sortBy === 'latest') return b.lastUpdated - a.lastUpdated;
+      if (sortBy === 'dim_asc') return a.area - b.area || a.displayDimension.localeCompare(b.displayDimension);
       if (sortBy === 'dim_desc') return b.area - a.area;
       if (sortBy === 'name_asc') return a.displayDimension.localeCompare(b.displayDimension);
       if (sortBy === 'name_desc') return b.displayDimension.localeCompare(a.displayDimension);

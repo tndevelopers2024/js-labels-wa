@@ -1,5 +1,12 @@
 const mongoose = require('mongoose');
 const ExcelJS = require('exceljs');
+
+// UPS / Spacing / Across values for Excel exports (one value per column)
+const layoutCells = (p = {}) => [
+  `${p.ups > 0 ? p.ups : 1}UPS`,
+  p.spacing === 'with' ? 'With Spacing' : 'Without Spacing',
+  `${p.across > 0 ? p.across : 1}A`
+];
 const Order = require('../models/Order');
 const Customer = require('../models/Customer');
 const Product = require('../models/Product');
@@ -702,7 +709,7 @@ const getProductReportSummary = async (req, res) => {
 };
 
 // ==========================================
-// 10. EXPORT MONTHLY REPORT (MULTI-SHEET WITH PRODUCT DIMENSIONS & TOTALS)
+// 10. EXPORT MONTHLY REPORT (MULTI-SHEET WITH COMPLETE ORDERS, CUSTOMERS & PRODUCTS)
 // ==========================================
 // GET /api/reports/export/monthly
 const exportMonthlyReportExcel = async (req, res) => {
@@ -710,10 +717,14 @@ const exportMonthlyReportExcel = async (req, res) => {
     const { filter, periodLabel } = buildOrderFilter(req.query);
 
     const orders = await Order.find(filter)
-      .populate('customerId', 'name company phone email city address deliveryAddress')
+      .populate({
+        path: 'customerId',
+        select: 'name company phone phone2 email gstNo address city state pincode customerType paymentTerms salesExecutive expectedReorderDate',
+        populate: { path: 'salesExecutive', select: 'name email' }
+      })
       .populate('salesExecutive', 'name email role')
-      .populate('lineItems.productId', 'name dimensionKey widthMm heightMm unit category material')
-      .sort({ orderDate: -1 });
+      .populate('lineItems.productId', 'name jobName dimensionKey widthMm heightMm unit category material colour defaultUsageCycleDays unitPrice ups spacing across')
+      .sort({ orderDate: -1, createdAt: -1 });
 
     const workbook = new ExcelJS.Workbook();
     workbook.creator = 'JS Labels Reports Engine';
@@ -724,6 +735,7 @@ const exportMonthlyReportExcel = async (req, res) => {
     const subHeaderFill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E293B' } };
     const sectionFill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A8A' } }; // Sapphire Navy
     const zebraFill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
+    const totalFill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE2E8F0' } };
     const headerFont = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FFFFFFFF' } };
     const thinBorder = {
       top: { style: 'thin', color: { argb: 'FFE2E8F0' } },
@@ -731,6 +743,124 @@ const exportMonthlyReportExcel = async (req, res) => {
       left: { style: 'thin', color: { argb: 'FFE2E8F0' } },
       right: { style: 'thin', color: { argb: 'FFE2E8F0' } }
     };
+
+    const getOrderAmt = (o) => {
+      if (o.amount != null && !isNaN(o.amount) && Number(o.amount) > 0) return Number(o.amount);
+      return (o.lineItems || []).reduce((sum, li) => {
+        if (li.lineTotal != null && !isNaN(li.lineTotal) && Number(li.lineTotal) > 0) return sum + Number(li.lineTotal);
+        if (li.price != null && !isNaN(li.price) && Number(li.price) > 0) return sum + Number(li.price) * Number(li.qty || 0);
+        return sum;
+      }, 0);
+    };
+
+    // Aggregate KPIs, Status breakdown, Customer summary, Product summary
+    let grandUnits = 0;
+    let grandRevenue = 0;
+    let grandAdvance = 0;
+    const statusStats = {
+      confirmed: { count: 0, units: 0, revenue: 0 },
+      delivered: { count: 0, units: 0, revenue: 0 },
+      pending: { count: 0, units: 0, revenue: 0 },
+      production: { count: 0, units: 0, revenue: 0 },
+      quality_check: { count: 0, units: 0, revenue: 0 },
+      dispatched: { count: 0, units: 0, revenue: 0 },
+      cancelled: { count: 0, units: 0, revenue: 0 },
+      lost: { count: 0, units: 0, revenue: 0 }
+    };
+    const customerMap = new Map();
+    const productMap = new Map();
+
+    orders.forEach((ord) => {
+      const cust = ord.customerId || {};
+      const custId = cust._id ? cust._id.toString() : `unknown_${cust.name || 'na'}`;
+      const ordAmt = getOrderAmt(ord);
+      const ordDate = ord.orderDate ? new Date(ord.orderDate) : new Date(ord.createdAt);
+      const ordUnits = (ord.lineItems || []).reduce((s, li) => s + (Number(li.qty) || 0), 0);
+
+      grandRevenue += ordAmt;
+      grandUnits += ordUnits;
+      if (ord.advanceAmount && !isNaN(ord.advanceAmount)) {
+        grandAdvance += Number(ord.advanceAmount);
+      }
+
+      const st = ord.status || 'confirmed';
+      if (!statusStats[st]) statusStats[st] = { count: 0, units: 0, revenue: 0 };
+      statusStats[st].count++;
+      statusStats[st].units += ordUnits;
+      statusStats[st].revenue += ordAmt;
+
+      // Customer Aggregation
+      if (!customerMap.has(custId)) {
+        customerMap.set(custId, {
+          name: cust.name || 'N/A',
+          company: cust.company || '—',
+          customerType: cust.customerType || 'Regular',
+          phone: cust.phone || '—',
+          phone2: cust.phone2 || '—',
+          email: cust.email || '—',
+          gstNo: cust.gstNo || '—',
+          city: cust.city || '—',
+          state: cust.state || '—',
+          pincode: cust.pincode || '—',
+          address: cust.address || ord.deliveryAddress || '—',
+          paymentTerms: cust.paymentTerms || '—',
+          salesExecutive: ord.salesExecutive?.name || cust.salesExecutive?.name || 'Unassigned',
+          ordersCount: 0,
+          totalUnits: 0,
+          totalRevenue: 0,
+          productsSet: new Set(),
+          lastOrderDate: ordDate,
+          expectedReorderDate: cust.expectedReorderDate ? new Date(cust.expectedReorderDate) : null
+        });
+      }
+      const cEntry = customerMap.get(custId);
+      cEntry.ordersCount++;
+      cEntry.totalUnits += ordUnits;
+      cEntry.totalRevenue += ordAmt;
+      if (ordDate > cEntry.lastOrderDate) cEntry.lastOrderDate = ordDate;
+
+      // Line Items -> Product Aggregation
+      (ord.lineItems || []).forEach((li) => {
+        const p = li.productId || {};
+        const prodName = li.name || p.name || 'Custom Label';
+        const dimKey = li.dimensionKey || p.dimensionKey || 'N/A';
+        const prodKey = p._id ? p._id.toString() : `${prodName}__${dimKey}`;
+        const qty = Number(li.qty) || 0;
+        const lineTot = li.lineTotal != null && !isNaN(li.lineTotal)
+          ? Number(li.lineTotal)
+          : (li.price != null && !isNaN(li.price) ? Number(li.price) * qty : 0);
+
+        cEntry.productsSet.add(`${prodName} (${dimKey})`);
+
+        if (!productMap.has(prodKey)) {
+          productMap.set(prodKey, {
+            name: prodName,
+            jobName: p.jobName || '—',
+            dimensionKey: dimKey,
+            widthMm: p.widthMm || '—',
+            heightMm: p.heightMm || '—',
+            unit: p.unit || 'MM',
+            material: p.material || 'Standard',
+            colour: p.colour || '—',
+            category: p.category || 'General',
+            usageCycleDays: p.defaultUsageCycleDays || ord.usageCycleDays || 30,
+            orderIds: new Set(),
+            customersSet: new Set(),
+            totalUnits: 0,
+            totalRevenue: 0
+          });
+        }
+        const pEntry = productMap.get(prodKey);
+        pEntry.orderIds.add(ord._id.toString());
+        if (cust.name) pEntry.customersSet.add(cust.company && cust.company !== '—' ? `${cust.name} (${cust.company})` : cust.name);
+        pEntry.totalUnits += qty;
+        pEntry.totalRevenue += lineTot;
+      });
+    });
+
+    const customersList = Array.from(customerMap.values()).sort((a, b) => (b.totalRevenue - a.totalRevenue) || (b.totalUnits - a.totalUnits));
+    const productsList = Array.from(productMap.values()).sort((a, b) => (b.totalUnits - a.totalUnits) || (b.totalRevenue - a.totalRevenue));
+    const avgOrderValue = orders.length > 0 && grandRevenue > 0 ? Math.round(grandRevenue / orders.length) : 0;
 
     // -------------------------------------------------------------
     // SHEET 1: OVERVIEW & MONTHLY KPI SUMMARY
@@ -746,29 +876,13 @@ const exportMonthlyReportExcel = async (req, res) => {
 
     overviewSheet.mergeCells('A2:G2');
     const sCell = overviewSheet.getCell('A2');
-    sCell.value = `Generated: ${new Date().toLocaleString('en-IN')}  |  Exported By: ${req.user.name || 'Admin'}  |  Total Orders In Scope: ${orders.length}`;
+    sCell.value = `Generated: ${new Date().toLocaleString('en-IN')}  |  Exported By: ${req.user.name || 'Admin'}  |  Orders: ${orders.length}  |  Customers: ${customersList.length}  |  Products: ${productsList.length}`;
     sCell.font = { name: 'Calibri', size: 10, italic: true, color: { argb: 'FF475569' } };
     sCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
     sCell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
     overviewSheet.getRow(2).height = 20;
 
-    // KPI Metrics calculation
-    let grandUnits = 0;
-    let grandRevenue = 0;
-    const statusCounts = { confirmed: 0, delivered: 0, pending: 0, cancelled: 0, lost: 0 };
-    const customerSet = new Set();
-    const productSet = new Set();
-
-    orders.forEach(o => {
-      if (statusCounts[o.status] !== undefined) statusCounts[o.status]++;
-      if (o.amount != null && !isNaN(o.amount) && o.amount > 0) grandRevenue += o.amount;
-      if (o.customerId?.name) customerSet.add(o.customerId.name);
-      (o.lineItems || []).forEach(li => {
-        grandUnits += (li.qty || 0);
-        if (li.name) productSet.add(li.name);
-      });
-    });
-
+    // Section 1: KPI Metrics
     overviewSheet.mergeCells('A4:G4');
     const kpiHeader = overviewSheet.getCell('A4');
     kpiHeader.value = '1. PERFORMANCE & VOLUME METRICS';
@@ -779,10 +893,9 @@ const exportMonthlyReportExcel = async (req, res) => {
 
     const kpiRows = [
       ['Total Orders', orders.length, '', 'Total Production Units', grandUnits.toLocaleString('en-IN'), ''],
-      ['Total Revenue', grandRevenue > 0 ? `₹ ${grandRevenue.toLocaleString('en-IN')}` : 'Not tracked', '', 'Unique Customers', customerSet.size, ''],
-      ['Confirmed Orders', statusCounts.confirmed, '', 'Delivered Orders', statusCounts.delivered, ''],
-      ['Pending Orders', statusCounts.pending, '', 'Cancelled / Lost Orders', statusCounts.cancelled + statusCounts.lost, ''],
-      ['Distinct Products', productSet.size, '', 'Reporting Period', periodLabel, '']
+      ['Total Revenue', grandRevenue > 0 ? `₹ ${grandRevenue.toLocaleString('en-IN')}` : '₹ 0', '', 'Avg Order Value (AOV)', avgOrderValue > 0 ? `₹ ${avgOrderValue.toLocaleString('en-IN')}` : '₹ 0', ''],
+      ['Unique Customers', customersList.length, '', 'Distinct Products Ordered', productsList.length, ''],
+      ['Advance Collected', grandAdvance > 0 ? `₹ ${grandAdvance.toLocaleString('en-IN')}` : '₹ 0', '', 'Reporting Period', periodLabel, '']
     ];
 
     kpiRows.forEach((rVals, idx) => {
@@ -790,12 +903,12 @@ const exportMonthlyReportExcel = async (req, res) => {
       const row = overviewSheet.getRow(rNum);
       row.values = [rVals[0], rVals[1], '', rVals[3], rVals[4], ''];
       overviewSheet.mergeCells(`B${rNum}:C${rNum}`);
-      overviewSheet.mergeCells(`E${rNum}:F${rNum}`);
+      overviewSheet.mergeCells(`E${rNum}:G${rNum}`);
 
       ['A', 'D'].forEach(c => {
         const cell = overviewSheet.getCell(`${c}${rNum}`);
         cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF475569' } };
-        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
+        cell.fill = zebraFill;
         cell.border = thinBorder;
       });
       ['B', 'E'].forEach(c => {
@@ -806,31 +919,147 @@ const exportMonthlyReportExcel = async (req, res) => {
       row.height = 22;
     });
 
+    // Section 2: Status Breakdown
+    let curRow = 10;
+    overviewSheet.mergeCells(`A${curRow}:G${curRow}`);
+    const stSecCell = overviewSheet.getCell(`A${curRow}`);
+    stSecCell.value = '2. ORDER STATUS BREAKDOWN';
+    stSecCell.font = headerFont;
+    stSecCell.fill = subHeaderFill;
+    stSecCell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+    overviewSheet.getRow(curRow).height = 24;
+    curRow++;
+
+    const stHeadRow = overviewSheet.getRow(curRow);
+    stHeadRow.values = ['Order Status', 'Orders Count', 'Share (%)', 'Total Units', 'Total Revenue (₹)', '', ''];
+    overviewSheet.mergeCells(`E${curRow}:G${curRow}`);
+    stHeadRow.height = 22;
+    stHeadRow.eachCell((cell, colNum) => {
+      if (colNum <= 5) {
+        cell.fill = headerFill;
+        cell.font = headerFont;
+        cell.border = thinBorder;
+      }
+    });
+    curRow++;
+
+    Object.entries(statusStats)
+      .filter(([, s]) => s.count > 0)
+      .forEach(([statusName, s], idx) => {
+        const r = overviewSheet.getRow(curRow);
+        const share = orders.length > 0 ? `${((s.count / orders.length) * 100).toFixed(1)}%` : '0%';
+        r.values = [statusName.replace('_', ' ').toUpperCase(), s.count, share, s.units, s.revenue > 0 ? s.revenue : 0, '', ''];
+        overviewSheet.mergeCells(`E${curRow}:G${curRow}`);
+        r.height = 20;
+        r.eachCell((cell, colNum) => {
+          if (colNum <= 5) {
+            cell.font = { name: 'Calibri', size: 10 };
+            cell.border = thinBorder;
+            if (idx % 2 === 1) cell.fill = zebraFill;
+          }
+        });
+        curRow++;
+      });
+
+    // Section 3: All Customers Summary
+    curRow += 1;
+    overviewSheet.mergeCells(`A${curRow}:G${curRow}`);
+    const topCustSec = overviewSheet.getCell(`A${curRow}`);
+    topCustSec.value = `3. ALL CUSTOMERS SUMMARY (${customersList.length})`;
+    topCustSec.font = headerFont;
+    topCustSec.fill = subHeaderFill;
+    topCustSec.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+    overviewSheet.getRow(curRow).height = 24;
+    curRow++;
+
+    const tcHead = overviewSheet.getRow(curRow);
+    tcHead.values = ['Customer Name', 'Company', 'City', 'Phone', 'Orders', 'Total Units', 'Revenue (₹)'];
+    tcHead.height = 22;
+    tcHead.eachCell(cell => {
+      cell.fill = headerFill;
+      cell.font = headerFont;
+      cell.border = thinBorder;
+    });
+    curRow++;
+
+    customersList.forEach((c, idx) => {
+      const r = overviewSheet.getRow(curRow);
+      r.values = [c.name, c.company, c.city, c.phone, c.ordersCount, c.totalUnits, c.totalRevenue];
+      r.height = 20;
+      r.eachCell(cell => {
+        cell.font = { name: 'Calibri', size: 10 };
+        cell.border = thinBorder;
+        if (idx % 2 === 1) cell.fill = zebraFill;
+      });
+      curRow++;
+    });
+
+    // Section 4: All Products & Dimensions Summary
+    curRow += 1;
+    overviewSheet.mergeCells(`A${curRow}:G${curRow}`);
+    const topProdSec = overviewSheet.getCell(`A${curRow}`);
+    topProdSec.value = `4. ALL PRODUCTS & DIMENSIONS SUMMARY (${productsList.length})`;
+    topProdSec.font = headerFont;
+    topProdSec.fill = subHeaderFill;
+    topProdSec.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+    overviewSheet.getRow(curRow).height = 24;
+    curRow++;
+
+    const tpHead = overviewSheet.getRow(curRow);
+    tpHead.values = ['Product Name', 'Dimension Key', 'Material', 'Industry', 'Orders', 'Total Units', 'Revenue (₹)'];
+    tpHead.height = 22;
+    tpHead.eachCell(cell => {
+      cell.fill = headerFill;
+      cell.font = headerFont;
+      cell.border = thinBorder;
+    });
+    curRow++;
+
+    productsList.forEach((p, idx) => {
+      const r = overviewSheet.getRow(curRow);
+      r.values = [p.name, p.dimensionKey, p.material, p.category, p.orderIds.size, p.totalUnits, p.totalRevenue];
+      r.height = 20;
+      r.eachCell(cell => {
+        cell.font = { name: 'Calibri', size: 10 };
+        cell.border = thinBorder;
+        if (idx % 2 === 1) cell.fill = zebraFill;
+      });
+      curRow++;
+    });
+
     overviewSheet.columns = [
-      { key: 'A', width: 22 },
-      { key: 'B', width: 20 },
-      { key: 'C', width: 10 },
-      { key: 'D', width: 24 },
-      { key: 'E', width: 24 },
-      { key: 'F', width: 10 },
-      { key: 'G', width: 20 }
+      { key: 'A', width: 26 },
+      { key: 'B', width: 24 },
+      { key: 'C', width: 16 },
+      { key: 'D', width: 20 },
+      { key: 'E', width: 16 },
+      { key: 'F', width: 18 },
+      { key: 'G', width: 18 }
     ];
 
     // -------------------------------------------------------------
     // SHEET 2: COMPLETE ORDERS REGISTER
     // -------------------------------------------------------------
-    const ordersSheet = workbook.addWorksheet('Orders Register', { views: [{ showGridLines: true }] });
+    const ordersSheet = workbook.addWorksheet('Orders Register', { views: [{ state: 'frozen', ySplit: 1, showGridLines: true }] });
     const orderHeaders = [
       'Order No',
+      'PO Number',
       'PO Date',
       'Customer Name',
       'Company Name',
-      'Phone Number',
-      'City',
+      'Phone',
+      'Email',
+      'City / State',
       'Order Status',
+      'Items Count',
+      'Products Ordered (Summary)',
       'Total Quantity (Units)',
       'Order Value (₹)',
+      'Advance Received',
+      'Advance Amount (₹)',
       'Expected Delivery Date',
+      'Expected Reorder Date',
+      'Usage Cycle (Days)',
       'Sales Executive',
       'Delivery Address',
       'Order Notes'
@@ -845,6 +1074,7 @@ const exportMonthlyReportExcel = async (req, res) => {
       cell.border = thinBorder;
       cell.alignment = { vertical: 'middle', horizontal: 'left' };
     });
+    ordersSheet.autoFilter = 'A1:U1';
 
     let oRowIdx = 2;
     orders.forEach((ord, idx) => {
@@ -852,21 +1082,34 @@ const exportMonthlyReportExcel = async (req, res) => {
       const orderNo = ord.orderNo || `ORD-${ord._id.toString().slice(-6).toUpperCase()}`;
       const poDate = ord.orderDate ? new Date(ord.orderDate) : new Date(ord.createdAt);
       const deliveryDate = ord.deliveryDate ? new Date(ord.deliveryDate) : null;
-      const totalUnits = (ord.lineItems || []).reduce((sum, item) => sum + (item.qty || 0), 0);
-      const amountVal = ord.amount != null ? ord.amount : null;
+      const reorderDate = ord.expectedReorderDate ? new Date(ord.expectedReorderDate) : null;
+      const totalUnits = (ord.lineItems || []).reduce((sum, item) => sum + (Number(item.qty) || 0), 0);
+      const amountVal = getOrderAmt(ord);
+      const productsSummary = (ord.lineItems || [])
+        .map(li => `${li.name || li.productId?.name || 'Label'} [${li.dimensionKey || li.productId?.dimensionKey || 'N/A'}] × ${li.qty || 0}`)
+        .join('; ');
+      const cityState = [cust.city, cust.state].filter(Boolean).join(', ') || '—';
 
       const row = ordersSheet.getRow(oRowIdx);
       row.values = [
         orderNo,
+        ord.poNumber || '—',
         poDate.toLocaleDateString('en-IN'),
         cust.name || 'N/A',
         cust.company || '—',
         cust.phone || '—',
-        cust.city || '—',
+        cust.email || '—',
+        cityState,
         (ord.status || 'confirmed').toUpperCase(),
+        (ord.lineItems || []).length,
+        productsSummary || '—',
         totalUnits,
-        amountVal != null ? amountVal : '—',
+        amountVal > 0 ? amountVal : 0,
+        ord.advanceReceived ? 'Yes' : 'No',
+        ord.advanceAmount || 0,
         deliveryDate ? deliveryDate.toLocaleDateString('en-IN') : 'Pending',
+        reorderDate ? reorderDate.toLocaleDateString('en-IN') : '—',
+        ord.usageCycleDays || '—',
         ord.salesExecutive?.name || 'Unassigned',
         ord.deliveryAddress || cust.address || '—',
         ord.notes || '—'
@@ -876,59 +1119,255 @@ const exportMonthlyReportExcel = async (req, res) => {
       row.eachCell((cell, colNum) => {
         cell.font = { name: 'Calibri', size: 10 };
         cell.border = thinBorder;
-        cell.alignment = { vertical: 'middle', horizontal: [8, 9].includes(colNum) ? 'right' : 'left' };
+        cell.alignment = { vertical: 'middle', horizontal: [10, 12, 13, 15, 18].includes(colNum) ? 'right' : 'left' };
         if (idx % 2 === 1) cell.fill = zebraFill;
       });
       oRowIdx++;
     });
 
-    // Orders Total Row
     const ordTotRow = ordersSheet.getRow(oRowIdx);
-    ordTotRow.values = ['TOTALS', '', '', '', '', '', `${orders.length} Orders`, grandUnits, grandRevenue > 0 ? grandRevenue : '—', '', '', '', ''];
-    ordersSheet.mergeCells(`A${oRowIdx}:F${oRowIdx}`);
+    ordTotRow.values = [
+      'TOTALS', '', '', '', '', '', '', '',
+      `${orders.length} Orders`, '', '', grandUnits,
+      grandRevenue, '', grandAdvance, '', '', '', '', '', ''
+    ];
+    ordersSheet.mergeCells(`A${oRowIdx}:H${oRowIdx}`);
     ordTotRow.height = 24;
     ordTotRow.eachCell(cell => {
       cell.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FF0F172A' } };
-      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE2E8F0' } };
+      cell.fill = totalFill;
       cell.border = thinBorder;
     });
 
     ordersSheet.columns = [
-      { key: 'A', width: 18 },
-      { key: 'B', width: 14 },
-      { key: 'C', width: 25 },
-      { key: 'D', width: 25 },
-      { key: 'E', width: 16 },
-      { key: 'F', width: 16 },
-      { key: 'G', width: 16 },
-      { key: 'H', width: 22 },
-      { key: 'I', width: 18 },
-      { key: 'J', width: 18 },
-      { key: 'K', width: 20 },
-      { key: 'L', width: 30 },
-      { key: 'M', width: 30 }
+      { key: 'A', width: 18 }, { key: 'B', width: 16 }, { key: 'C', width: 13 },
+      { key: 'D', width: 24 }, { key: 'E', width: 26 }, { key: 'F', width: 15 },
+      { key: 'G', width: 24 }, { key: 'H', width: 20 }, { key: 'I', width: 15 },
+      { key: 'J', width: 12 }, { key: 'K', width: 42 }, { key: 'L', width: 18 },
+      { key: 'M', width: 16 }, { key: 'N', width: 16 }, { key: 'O', width: 18 },
+      { key: 'P', width: 18 }, { key: 'Q', width: 18 }, { key: 'R', width: 16 },
+      { key: 'S', width: 18 }, { key: 'T', width: 30 }, { key: 'U', width: 28 }
     ];
 
     // -------------------------------------------------------------
-    // SHEET 3: ITEMIZED PRODUCTS & DIMENSIONS BREAKDOWN
+    // SHEET 3: CUSTOMERS SUMMARY
     // -------------------------------------------------------------
-    const itemsSheet = workbook.addWorksheet('Products & Dimensions', { views: [{ showGridLines: true }] });
+    const custSheet = workbook.addWorksheet('Customers Details', { views: [{ state: 'frozen', ySplit: 1, showGridLines: true }] });
+    const custHeaders = [
+      '#',
+      'Customer Name',
+      'Company Name',
+      'Customer Type',
+      'Primary Phone',
+      'Alt Phone',
+      'Email',
+      'GST No',
+      'City',
+      'State',
+      'Pincode',
+      'Billing / Delivery Address',
+      'Payment Terms',
+      'Sales Executive',
+      'Orders Count',
+      'Total Units Ordered',
+      'Total Revenue (₹)',
+      'Avg Order Value (₹)',
+      'Products Purchased',
+      'Last Order Date',
+      'Expected Reorder Date'
+    ];
+
+    const cHRow = custSheet.getRow(1);
+    cHRow.values = custHeaders;
+    cHRow.height = 26;
+    cHRow.eachCell((cell) => {
+      cell.fill = headerFill;
+      cell.font = headerFont;
+      cell.border = thinBorder;
+      cell.alignment = { vertical: 'middle', horizontal: 'left' };
+    });
+    custSheet.autoFilter = 'A1:U1';
+
+    let cRowIdx = 2;
+    customersList.forEach((c, idx) => {
+      const avgOrd = c.ordersCount > 0 && c.totalRevenue > 0 ? Math.round(c.totalRevenue / c.ordersCount) : 0;
+      const row = custSheet.getRow(cRowIdx);
+      row.values = [
+        idx + 1,
+        c.name,
+        c.company,
+        c.customerType,
+        c.phone,
+        c.phone2,
+        c.email,
+        c.gstNo,
+        c.city,
+        c.state,
+        c.pincode,
+        c.address,
+        c.paymentTerms,
+        c.salesExecutive,
+        c.ordersCount,
+        c.totalUnits,
+        c.totalRevenue,
+        avgOrd,
+        Array.from(c.productsSet).join(', ') || '—',
+        c.lastOrderDate ? c.lastOrderDate.toLocaleDateString('en-IN') : '—',
+        c.expectedReorderDate ? c.expectedReorderDate.toLocaleDateString('en-IN') : '—'
+      ];
+      row.height = 20;
+      row.eachCell((cell, colNum) => {
+        cell.font = { name: 'Calibri', size: 10 };
+        cell.border = thinBorder;
+        cell.alignment = { vertical: 'middle', horizontal: [1, 15, 16, 17, 18].includes(colNum) ? 'right' : 'left' };
+        if (idx % 2 === 1) cell.fill = zebraFill;
+      });
+      cRowIdx++;
+    });
+
+    const custTotRow = custSheet.getRow(cRowIdx);
+    custTotRow.values = [
+      'TOTALS', `${customersList.length} Customers`, '', '', '', '', '', '', '', '', '', '', '', '',
+      orders.length, grandUnits, grandRevenue, avgOrderValue, '', '', ''
+    ];
+    custSheet.mergeCells(`B${cRowIdx}:N${cRowIdx}`);
+    custTotRow.height = 24;
+    custTotRow.eachCell(cell => {
+      cell.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FF0F172A' } };
+      cell.fill = totalFill;
+      cell.border = thinBorder;
+    });
+
+    custSheet.columns = [
+      { key: 'A', width: 6 }, { key: 'B', width: 24 }, { key: 'C', width: 28 },
+      { key: 'D', width: 15 }, { key: 'E', width: 15 }, { key: 'F', width: 15 },
+      { key: 'G', width: 24 }, { key: 'H', width: 18 }, { key: 'I', width: 16 },
+      { key: 'J', width: 16 }, { key: 'K', width: 12 }, { key: 'L', width: 32 },
+      { key: 'M', width: 15 }, { key: 'N', width: 18 }, { key: 'O', width: 14 },
+      { key: 'P', width: 18 }, { key: 'Q', width: 18 }, { key: 'R', width: 18 },
+      { key: 'S', width: 42 }, { key: 'T', width: 15 }, { key: 'U', width: 18 }
+    ];
+
+    // -------------------------------------------------------------
+    // SHEET 4: PRODUCTS & DIMENSIONS SUMMARY
+    // -------------------------------------------------------------
+    const prodSumSheet = workbook.addWorksheet('Products Summary', { views: [{ state: 'frozen', ySplit: 1, showGridLines: true }] });
+    const prodSumHeaders = [
+      '#',
+      'Product Name',
+      'Label Name',
+      'Dimension Key',
+      'Width',
+      'Height',
+      'Unit',
+      'Material',
+      'Colour',
+      'Industry / Category',
+      'Usage Cycle (Days)',
+      'Orders Count',
+      'Unique Customers',
+      'Total Quantity (Units)',
+      'Total Revenue (₹)',
+      'Avg Unit Price (₹)',
+      'Customers Who Purchased'
+    ];
+
+    const pHRow = prodSumSheet.getRow(1);
+    pHRow.values = prodSumHeaders;
+    pHRow.height = 26;
+    pHRow.eachCell((cell) => {
+      cell.fill = headerFill;
+      cell.font = headerFont;
+      cell.border = thinBorder;
+      cell.alignment = { vertical: 'middle', horizontal: 'left' };
+    });
+    prodSumSheet.autoFilter = 'A1:Q1';
+
+    let pRowIdx = 2;
+    productsList.forEach((p, idx) => {
+      const avgUnitPrice = p.totalUnits > 0 && p.totalRevenue > 0 ? Number((p.totalRevenue / p.totalUnits).toFixed(2)) : 0;
+      const row = prodSumSheet.getRow(pRowIdx);
+      row.values = [
+        idx + 1,
+        p.name,
+        p.jobName,
+        p.dimensionKey,
+        p.widthMm,
+        p.heightMm,
+        p.unit,
+        p.material,
+        p.colour,
+        p.category,
+        p.usageCycleDays,
+        p.orderIds.size,
+        p.customersSet.size,
+        p.totalUnits,
+        p.totalRevenue,
+        avgUnitPrice,
+        Array.from(p.customersSet).join(', ') || '—'
+      ];
+      row.height = 20;
+      row.eachCell((cell, colNum) => {
+        cell.font = { name: 'Calibri', size: 10 };
+        cell.border = thinBorder;
+        cell.alignment = { vertical: 'middle', horizontal: [1, 5, 6, 11, 12, 13, 14, 15, 16].includes(colNum) ? 'right' : 'left' };
+        if (idx % 2 === 1) cell.fill = zebraFill;
+      });
+      pRowIdx++;
+    });
+
+    const prodTotRow = prodSumSheet.getRow(pRowIdx);
+    prodTotRow.values = [
+      'TOTALS', `${productsList.length} Products`, '', '', '', '', '', '', '', '', '',
+      orders.length, customersList.length, grandUnits, grandRevenue, '', ''
+    ];
+    prodSumSheet.mergeCells(`B${pRowIdx}:K${pRowIdx}`);
+    prodTotRow.height = 24;
+    prodTotRow.eachCell(cell => {
+      cell.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FF0F172A' } };
+      cell.fill = totalFill;
+      cell.border = thinBorder;
+    });
+
+    prodSumSheet.columns = [
+      { key: 'A', width: 6 }, { key: 'B', width: 30 }, { key: 'C', width: 22 },
+      { key: 'D', width: 18 }, { key: 'E', width: 10 }, { key: 'F', width: 10 },
+      { key: 'G', width: 10 }, { key: 'H', width: 18 }, { key: 'I', width: 14 },
+      { key: 'J', width: 18 }, { key: 'K', width: 16 }, { key: 'L', width: 14 },
+      { key: 'M', width: 16 }, { key: 'N', width: 20 }, { key: 'O', width: 18 },
+      { key: 'P', width: 16 }, { key: 'Q', width: 42 }
+    ];
+
+    // -------------------------------------------------------------
+    // SHEET 5: ITEMIZED LINE ITEMS (ORDER × PRODUCT × CUSTOMER)
+    // -------------------------------------------------------------
+    const itemsSheet = workbook.addWorksheet('Itemized Line Items', { views: [{ state: 'frozen', ySplit: 1, showGridLines: true }] });
     const itemHeaders = [
       'Order No',
       'PO Date',
+      'Order Status',
       'Customer Name',
       'Company Name',
+      'Customer Phone',
+      'City',
       'Item #',
       'Product Name',
+      'Label Name',
       'Dimension Key',
       'Product Dimensions (WxH)',
-      'Dimension Unit',
-      'Category',
+      'Unit',
+      'Industry / Category',
       'Material',
+      'Colour',
+      'Usage Cycle (Days)',
       'Quantity (Units)',
       'Unit Price (₹)',
       'Line Total (₹)',
-      'Order Status'
+      'Item Description',
+      'Sales Executive',
+      'UPS',
+      'Spacing',
+      'Across'
     ];
 
     const iHRow = itemsSheet.getRow(1);
@@ -940,6 +1379,7 @@ const exportMonthlyReportExcel = async (req, res) => {
       cell.border = thinBorder;
       cell.alignment = { vertical: 'middle', horizontal: 'left' };
     });
+    itemsSheet.autoFilter = 'A1:Y1';
 
     let iRowIdx = 2;
     let grandLineTotal = 0;
@@ -957,68 +1397,72 @@ const exportMonthlyReportExcel = async (req, res) => {
         const height = p.heightMm || null;
         const unit = p.unit || 'MM';
         const dimsFormatted = width && height ? `${width} x ${height}` : dimKey;
-        const qty = li.qty || 0;
-        const price = li.price != null ? li.price : '—';
-        const lineTot = li.lineTotal != null ? li.lineTotal : (li.price != null && qty ? qty * li.price : '—');
-        if (typeof lineTot === 'number') grandLineTotal += lineTot;
+        const qty = Number(li.qty) || 0;
+        const price = li.price != null ? Number(li.price) : 0;
+        const lineTot = li.lineTotal != null ? Number(li.lineTotal) : (price && qty ? qty * price : 0);
+        grandLineTotal += lineTot;
 
         const row = itemsSheet.getRow(iRowIdx);
         row.values = [
           orderNo,
           poDate.toLocaleDateString('en-IN'),
+          (ord.status || 'confirmed').toUpperCase(),
           cust.name || 'N/A',
           cust.company || '—',
+          cust.phone || '—',
+          cust.city || '—',
           idx + 1,
           prodName,
+          p.jobName || '—',
           dimKey,
           dimsFormatted,
           unit,
           p.category || 'General',
           p.material || 'Standard',
+          p.colour || '—',
+          p.defaultUsageCycleDays || ord.usageCycleDays || 30,
           qty,
-          price,
-          lineTot,
-          (ord.status || 'confirmed').toUpperCase()
+          price > 0 ? price : 0,
+          lineTot > 0 ? lineTot : 0,
+          li.description || '—',
+          ord.salesExecutive?.name || 'Unassigned',
+          ...layoutCells(p)
         ];
         row.height = 20;
 
         row.eachCell((cell, colNum) => {
           cell.font = { name: 'Calibri', size: 10 };
           cell.border = thinBorder;
-          cell.alignment = { vertical: 'middle', horizontal: [12, 13, 14].includes(colNum) ? 'right' : 'left' };
+          cell.alignment = { vertical: 'middle', horizontal: [8, 17, 18, 19, 20].includes(colNum) ? 'right' : (colNum >= 23 ? 'center' : 'left') };
           if (iRowIdx % 2 === 1) cell.fill = zebraFill;
         });
         iRowIdx++;
       });
     });
 
-    // Items Total Row
     const itemTotRow = itemsSheet.getRow(iRowIdx);
-    itemTotRow.values = ['TOTAL UNITS & LINE VALUES', '', '', '', '', '', '', '', '', '', '', grandUnits, '', grandLineTotal > 0 ? grandLineTotal : '—', ''];
-    itemsSheet.mergeCells(`A${iRowIdx}:K${iRowIdx}`);
+    itemTotRow.values = [
+      'TOTAL UNITS & LINE VALUES', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '',
+      grandUnits, '', grandLineTotal, '', '', '', '', ''
+    ];
+    itemsSheet.mergeCells(`A${iRowIdx}:Q${iRowIdx}`);
     itemTotRow.height = 24;
     itemTotRow.eachCell(cell => {
       cell.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FF0F172A' } };
-      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE2E8F0' } };
+      cell.fill = totalFill;
       cell.border = thinBorder;
     });
 
     itemsSheet.columns = [
-      { key: 'A', width: 18 },
-      { key: 'B', width: 14 },
-      { key: 'C', width: 25 },
-      { key: 'D', width: 25 },
-      { key: 'E', width: 8 },
-      { key: 'F', width: 30 },
-      { key: 'G', width: 18 },
-      { key: 'H', width: 24 },
-      { key: 'I', width: 14 },
-      { key: 'J', width: 18 },
-      { key: 'K', width: 18 },
-      { key: 'L', width: 16 },
-      { key: 'M', width: 14 },
-      { key: 'N', width: 16 },
-      { key: 'O', width: 16 }
+      { key: 'A', width: 18 }, { key: 'B', width: 13 }, { key: 'C', width: 15 },
+      { key: 'D', width: 24 }, { key: 'E', width: 26 }, { key: 'F', width: 15 },
+      { key: 'G', width: 16 }, { key: 'H', width: 8 }, { key: 'I', width: 30 },
+      { key: 'J', width: 20 }, { key: 'K', width: 18 }, { key: 'L', width: 22 },
+      { key: 'M', width: 10 }, { key: 'N', width: 18 }, { key: 'O', width: 18 },
+      { key: 'P', width: 14 }, { key: 'Q', width: 16 }, { key: 'R', width: 16 },
+      { key: 'S', width: 14 }, { key: 'T', width: 16 }, { key: 'U', width: 28 },
+      { key: 'V', width: 18 }, { key: 'W', width: 10 }, { key: 'X', width: 18 },
+      { key: 'Y', width: 10 }
     ];
 
     // Set Response Headers and Stream Download
@@ -1060,7 +1504,7 @@ const exportIndividualCustomerReportExcel = async (req, res) => {
     const { filter, periodLabel } = buildOrderFilter({ ...req.query, customerId });
     const orders = await Order.find(filter)
       .populate('salesExecutive', 'name email role')
-      .populate('lineItems.productId', 'name dimensionKey widthMm heightMm unit category material')
+      .populate('lineItems.productId', 'name dimensionKey widthMm heightMm unit category material ups spacing across')
       .sort({ orderDate: -1 });
 
     const workbook = new ExcelJS.Workbook();
@@ -1227,7 +1671,10 @@ const exportIndividualCustomerReportExcel = async (req, res) => {
       'Ordered Qty',
       'Unit Price (₹)',
       'Line Total (₹)',
-      'Status'
+      'Status',
+      'UPS',
+      'Spacing',
+      'Across'
     ];
 
     const iHRow = itemsSheet.getRow(1);
@@ -1266,14 +1713,15 @@ const exportIndividualCustomerReportExcel = async (req, res) => {
           li.qty || 0,
           li.price != null ? li.price : '—',
           li.lineTotal != null ? li.lineTotal : (li.price != null && li.qty ? li.price * li.qty : '—'),
-          (ord.status || 'confirmed').toUpperCase()
+          (ord.status || 'confirmed').toUpperCase(),
+          ...layoutCells(p)
         ];
         row.height = 20;
 
         row.eachCell((cell, colNum) => {
           cell.font = { name: 'Calibri', size: 10 };
           cell.border = thinBorder;
-          cell.alignment = { vertical: 'middle', horizontal: [9, 10, 11].includes(colNum) ? 'right' : 'left' };
+          cell.alignment = { vertical: 'middle', horizontal: [9, 10, 11].includes(colNum) ? 'right' : (colNum >= 13 ? 'center' : 'left') };
           if (itemRowIdx % 2 === 1) cell.fill = zebraFill;
         });
         itemRowIdx++;
@@ -1292,7 +1740,10 @@ const exportIndividualCustomerReportExcel = async (req, res) => {
       { key: 'I', width: 16 },
       { key: 'J', width: 14 },
       { key: 'K', width: 16 },
-      { key: 'L', width: 16 }
+      { key: 'L', width: 16 },
+      { key: 'M', width: 10 },
+      { key: 'N', width: 18 },
+      { key: 'O', width: 10 }
     ];
 
     const safeCustName = customer.name.replace(/[^a-zA-Z0-9_-]/g, '_');
