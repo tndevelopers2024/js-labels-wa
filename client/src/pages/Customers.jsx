@@ -305,7 +305,7 @@ export default function Customers() {
               title="Sort alphabetically (A–Z) by customer name"
             >
               <ArrowDownAZ size={14} className={sortBy === 'alphabetical' ? 'text-blue-600' : 'text-slate-400'} />
-              <span>Alphabetical (A–Z)</span>
+              <span><span className="hidden sm:inline">Alphabetical </span>(A–Z)</span>
             </button>
             <button
               type="button"

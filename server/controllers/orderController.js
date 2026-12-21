@@ -721,7 +721,7 @@ const exportAllOrdersExcel = async (req, res) => {
     const orders = await Order.find(queryFilter)
       .populate('customerId', 'name company phone email city address deliveryAddress')
       .populate('salesExecutive', 'name email role')
-      .populate('lineItems.productId', 'name jobName widthMm heightMm dimensionKey category material colour unitPrice unit ups spacing across')
+      .populate('lineItems.productId', 'name jobName widthMm heightMm dimensionKey category material colour unitPrice unit ups spacing across plateName')
       .sort({ orderDate: -1, createdAt: -1 });
 
     const workbook = new ExcelJS.Workbook();
@@ -991,7 +991,7 @@ const exportAllOrdersExcel = async (req, res) => {
       views: [{ showGridLines: true }]
     });
 
-    itemsSheet.mergeCells('A1:U1');
+    itemsSheet.mergeCells('A1:V1');
     const itemTitleCell = itemsSheet.getCell('A1');
     itemTitleCell.value = 'JS LABELS — ORDERED PRODUCTS & LINE ITEMS BREAKDOWN';
     itemTitleCell.font = { name: 'Calibri', size: 14, bold: true, color: { argb: 'FFFFFFFF' } };
@@ -999,7 +999,7 @@ const exportAllOrdersExcel = async (req, res) => {
     itemTitleCell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
     itemsSheet.getRow(1).height = 32;
 
-    itemsSheet.mergeCells('A2:U2');
+    itemsSheet.mergeCells('A2:V2');
     const itemSubCell = itemsSheet.getCell('A2');
     itemSubCell.value = `Applied Filters: ${filterDesc}   •   Exported: ${nowStr}   •   Exported By: ${req.user?.name || 'Admin'}`;
     itemSubCell.font = { name: 'Calibri', size: 10, italic: true, color: { argb: 'FF334155' } };
@@ -1028,7 +1028,8 @@ const exportAllOrdersExcel = async (req, res) => {
       'Expected Delivery',
       'UPS',
       'Spacing',
-      'Across'
+      'Across',
+      'Plate Name'
     ];
 
     const itemHRow = itemsSheet.getRow(4);
@@ -1091,7 +1092,8 @@ const exportAllOrdersExcel = async (req, res) => {
           lineTotal,
           statusStr,
           deliveryDateStr,
-          ...layoutCells(p)
+          ...layoutCells(p),
+          p.plateName || '—'
         ];
         row.height = 20;
 
@@ -1140,6 +1142,7 @@ const exportAllOrdersExcel = async (req, res) => {
       '',
       '',
       '',
+      '',
       ''
     ];
     itemTotRow.height = 25;
@@ -1180,7 +1183,8 @@ const exportAllOrdersExcel = async (req, res) => {
       { key: 'R', width: 18 }, // Expected Delivery
       { key: 'S', width: 10 }, // UPS
       { key: 'T', width: 18 }, // Spacing
-      { key: 'U', width: 10 }  // Across
+      { key: 'U', width: 10 }, // Across
+      { key: 'V', width: 22 }  // Plate Name
     ];
 
     // ================= SHEET 3: Customer & Payment Summary =================
@@ -1433,7 +1437,7 @@ const exportSingleOrderExcel = async (req, res) => {
     };
 
     // Row 1: Header Banner
-    orderSheet.mergeCells('A1:J1');
+    orderSheet.mergeCells('A1:K1');
     const titleCell = orderSheet.getCell('A1');
     titleCell.value = `JS LABELS — ORDER DOSSIER: ${formattedOrderNo}`;
     titleCell.font = { name: 'Calibri', size: 14, bold: true, color: { argb: 'FFFFFFFF' } };
@@ -1442,7 +1446,7 @@ const exportSingleOrderExcel = async (req, res) => {
     orderSheet.getRow(1).height = 32;
 
     // Row 2: Subtitle
-    orderSheet.mergeCells('A2:J2');
+    orderSheet.mergeCells('A2:K2');
     const subCell = orderSheet.getCell('A2');
     subCell.value = `Generated: ${new Date().toLocaleString('en-IN')}  |  Sales Executive: ${exec.name || 'Unassigned'}  |  Status: ${(order.status || 'confirmed').toUpperCase()}`;
     subCell.font = { name: 'Calibri', size: 10, italic: true, color: { argb: 'FF475569' } };
@@ -1451,7 +1455,7 @@ const exportSingleOrderExcel = async (req, res) => {
     orderSheet.getRow(2).height = 20;
 
     // Section 1: Customer Details
-    orderSheet.mergeCells('A4:J4');
+    orderSheet.mergeCells('A4:K4');
     const sec1 = orderSheet.getCell('A4');
     sec1.value = '1. CUSTOMER & ACCOUNT INFORMATION';
     sec1.font = sectionFont;
@@ -1469,7 +1473,7 @@ const exportSingleOrderExcel = async (req, res) => {
       const rNum = 5 + idx;
       orderSheet.getRow(rNum).values = [rVals[0], rVals[1], '', rVals[3], rVals[4], ''];
       orderSheet.mergeCells(`B${rNum}:C${rNum}`);
-      orderSheet.mergeCells(`E${rNum}:J${rNum}`);
+      orderSheet.mergeCells(`E${rNum}:K${rNum}`);
 
       ['A', 'D'].forEach(c => {
         const cell = orderSheet.getCell(`${c}${rNum}`);
@@ -1488,7 +1492,7 @@ const exportSingleOrderExcel = async (req, res) => {
     });
 
     // Section 2: Order Information & Dates
-    orderSheet.mergeCells('A9:J9');
+    orderSheet.mergeCells('A9:K9');
     const sec2 = orderSheet.getCell('A9');
     sec2.value = '2. ORDER LOGISTICS & DATES';
     sec2.font = sectionFont;
@@ -1511,7 +1515,7 @@ const exportSingleOrderExcel = async (req, res) => {
       const rNum = 10 + idx;
       orderSheet.getRow(rNum).values = [rVals[0], rVals[1], '', rVals[3], rVals[4], ''];
       orderSheet.mergeCells(`B${rNum}:C${rNum}`);
-      orderSheet.mergeCells(`E${rNum}:J${rNum}`);
+      orderSheet.mergeCells(`E${rNum}:K${rNum}`);
 
       ['A', 'D'].forEach(c => {
         const cell = orderSheet.getCell(`${c}${rNum}`);
@@ -1530,7 +1534,7 @@ const exportSingleOrderExcel = async (req, res) => {
     });
 
     // Section 3: Ordered Products & Specifications
-    orderSheet.mergeCells('A14:J14');
+    orderSheet.mergeCells('A14:K14');
     const sec3 = orderSheet.getCell('A14');
     sec3.value = '3. ORDERED PRODUCTS & SPECIFICATIONS';
     sec3.font = sectionFont;
@@ -1541,6 +1545,7 @@ const exportSingleOrderExcel = async (req, res) => {
     const itemColHeaders = [
       'Item #',
       'Product Name',
+      'Plate Name',
       'Dimension Key',
       'Dimensions (WxH mm)',
       'Category',
@@ -1577,6 +1582,7 @@ const exportSingleOrderExcel = async (req, res) => {
       row.values = [
         idx + 1,
         prodName,
+        p.plateName || '-',
         dimKey,
         dims,
         p.category || '-',
@@ -1589,7 +1595,7 @@ const exportSingleOrderExcel = async (req, res) => {
       row.eachCell((cell, colNum) => {
         cell.font = dataFont;
         cell.border = thinBorder;
-        cell.alignment = { vertical: 'middle', horizontal: colNum === 10 ? 'right' : (colNum >= 7 ? 'center' : 'left') };
+        cell.alignment = { vertical: 'middle', horizontal: colNum === 11 ? 'right' : (colNum >= 8 ? 'center' : 'left') };
         if (idx % 2 === 1) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
       });
 
@@ -1598,15 +1604,15 @@ const exportSingleOrderExcel = async (req, res) => {
 
     // Total units row
     const totalRow = orderSheet.getRow(currentItemRow);
-    totalRow.values = ['Total Units', '', '', '', '', '', '', '', '', grandTotalUnits];
-    orderSheet.mergeCells(`A${currentItemRow}:I${currentItemRow}`);
+    totalRow.values = ['Total Units', '', '', '', '', '', '', '', '', '', grandTotalUnits];
+    orderSheet.mergeCells(`A${currentItemRow}:J${currentItemRow}`);
     const totLabelCell = orderSheet.getCell(`A${currentItemRow}`);
     totLabelCell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF0F172A' } };
     totLabelCell.alignment = { vertical: 'middle', horizontal: 'right' };
     totLabelCell.border = thinBorder;
     totLabelCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
 
-    const totValCell = orderSheet.getCell(`J${currentItemRow}`);
+    const totValCell = orderSheet.getCell(`K${currentItemRow}`);
     totValCell.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FF0F172A' } };
     totValCell.alignment = { vertical: 'middle', horizontal: 'right' };
     totValCell.border = thinBorder;
@@ -1616,7 +1622,7 @@ const exportSingleOrderExcel = async (req, res) => {
     // Section 4: Notes (if present)
     if (order.notes) {
       currentItemRow += 2;
-      orderSheet.mergeCells(`A${currentItemRow}:J${currentItemRow}`);
+      orderSheet.mergeCells(`A${currentItemRow}:K${currentItemRow}`);
       const sec4 = orderSheet.getCell(`A${currentItemRow}`);
       sec4.value = '4. ORDER NOTES & PRODUCTION INSTRUCTIONS';
       sec4.font = sectionFont;
@@ -1625,7 +1631,7 @@ const exportSingleOrderExcel = async (req, res) => {
       orderSheet.getRow(currentItemRow).height = 22;
 
       currentItemRow++;
-      orderSheet.mergeCells(`A${currentItemRow}:J${currentItemRow + 1}`);
+      orderSheet.mergeCells(`A${currentItemRow}:K${currentItemRow + 1}`);
       const notesCell = orderSheet.getCell(`A${currentItemRow}`);
       notesCell.value = order.notes;
       notesCell.font = dataFont;
@@ -1636,14 +1642,15 @@ const exportSingleOrderExcel = async (req, res) => {
     orderSheet.columns = [
       { key: 'A', width: 14 },
       { key: 'B', width: 28 },
-      { key: 'C', width: 18 },
-      { key: 'D', width: 22 },
-      { key: 'E', width: 20 },
-      { key: 'F', width: 22 },
-      { key: 'G', width: 10 },
-      { key: 'H', width: 18 },
-      { key: 'I', width: 10 },
-      { key: 'J', width: 16 }
+      { key: 'C', width: 20 },
+      { key: 'D', width: 18 },
+      { key: 'E', width: 22 },
+      { key: 'F', width: 20 },
+      { key: 'G', width: 22 },
+      { key: 'H', width: 10 },
+      { key: 'I', width: 18 },
+      { key: 'J', width: 10 },
+      { key: 'K', width: 16 }
     ];
 
     const safeOrderNo = formattedOrderNo.replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -1954,7 +1961,7 @@ const exportLostOrdersExcel = async (req, res) => {
       .populate('customerId', 'name company phone email city address deliveryAddress')
       .populate('salesExecutive', 'name email')
       .populate('lostBy', 'name email')
-      .populate('lineItems.productId', 'name widthMm heightMm dimensionKey category unitPrice unit')
+      .populate('lineItems.productId', 'name widthMm heightMm dimensionKey category unitPrice unit plateName')
       .sort({ lostAt: -1, updatedAt: -1 })
       .lean();
 
@@ -2000,7 +2007,7 @@ const exportLostOrdersExcel = async (req, res) => {
     });
 
     // Title banner
-    sheet.mergeCells('A1:L1');
+    sheet.mergeCells('A1:M1');
     const titleCell = sheet.getCell('A1');
     titleCell.value = 'JS LABELS - LOST & CANCELLED ORDERS AUDIT REGISTER';
     titleCell.font = { name: 'Calibri', size: 14, bold: true, color: { argb: 'FFFFFFFF' } };
@@ -2009,7 +2016,7 @@ const exportLostOrdersExcel = async (req, res) => {
     sheet.getRow(1).height = 36;
 
     // Subtitle
-    sheet.mergeCells('A2:L2');
+    sheet.mergeCells('A2:M2');
     const subCell = sheet.getCell('A2');
     subCell.value = `Generated: ${new Date().toLocaleString('en-IN')} | Total Records: ${filtered.length} | Scope: ${req.user.role.toUpperCase()}`;
     subCell.font = { name: 'Calibri', size: 9, italic: true, color: { argb: 'FF475569' } };
@@ -2031,7 +2038,8 @@ const exportLostOrdersExcel = async (req, res) => {
       'Order Value (₹)',
       'Reason for Loss',
       'Date & Time Marked Lost',
-      'Marked By / Executive'
+      'Marked By / Executive',
+      'Plate Name'
     ];
 
     const headerRow = sheet.addRow(headers);
@@ -2087,7 +2095,8 @@ const exportLostOrdersExcel = async (req, res) => {
         amt,
         reasonStr,
         lostDateStr,
-        markedByStr
+        markedByStr,
+        [...new Set((ord.lineItems || []).map(li => li.productId?.plateName).filter(Boolean))].join(', ') || '—'
       ]);
       row.height = 22;
 

@@ -74,6 +74,9 @@ function parseProductsFromExcelWorkbook(workbook) {
       if ((text.includes('price') || text.includes('rate') || text.includes('unitprice')) && !candidateMap.price) {
         candidateMap.price = colNumber;
       }
+      if (text.includes('plate') && !candidateMap.plateName) {
+        candidateMap.plateName = colNumber;
+      }
       if (text === 'ups' && !candidateMap.ups) {
         candidateMap.ups = colNumber;
       }
@@ -206,7 +209,10 @@ function parseProductsFromExcelWorkbook(workbook) {
       spacingVal = rawSpacing.startsWith('without') || rawSpacing === 'no' ? 'without' : 'with';
     }
 
+    const rawPlate = headerMap.plateName ? getCleanCellString(row.getCell(headerMap.plateName).value) : '';
+
     parsedProducts.push({
+      plateName: rawPlate === '—' ? '' : rawPlate,
       rowNumber,
       name: rawName,
       widthMm: widthNum,
@@ -255,7 +261,7 @@ function generateProductsExcelWorkbook(products, { title = 'JS LABELS — PRODUC
   });
 
   // Title Row
-  sheet.mergeCells('A1:O1');
+  sheet.mergeCells('A1:P1');
   const titleCell = sheet.getCell('A1');
   titleCell.value = title;
   titleCell.font = titleFont;
@@ -264,7 +270,7 @@ function generateProductsExcelWorkbook(products, { title = 'JS LABELS — PRODUC
   sheet.getRow(1).height = 32;
 
   // Subtitle Row
-  sheet.mergeCells('A2:O2');
+  sheet.mergeCells('A2:P2');
   const subCell = sheet.getCell('A2');
   const nowStr = new Date().toLocaleDateString('en-IN', {
     day: '2-digit',
@@ -299,7 +305,8 @@ function generateProductsExcelWorkbook(products, { title = 'JS LABELS — PRODUC
     'Spacing',
     'Across',
     'Status',
-    'Check Notes'
+    'Check Notes',
+    'Plate Name'
   ];
 
   const headerRow = sheet.getRow(4);
@@ -341,7 +348,8 @@ function generateProductsExcelWorkbook(products, { title = 'JS LABELS — PRODUC
       p.spacing === 'with' ? 'With Spacing' : 'Without Spacing',
       `${p.across || 1}A`,
       (p.status || 'active').toUpperCase(),
-      p.notes || ''
+      p.notes || '',
+      p.plateName || '—'
     ];
 
     row.height = 22;
@@ -387,7 +395,8 @@ function generateProductsExcelWorkbook(products, { title = 'JS LABELS — PRODUC
     { key: 'L', width: 18 }, // Spacing
     { key: 'M', width: 9 },  // Across
     { key: 'N', width: 12 }, // Status
-    { key: 'O', width: 36 }  // Notes
+    { key: 'O', width: 36 }, // Notes
+    { key: 'P', width: 22 }  // Plate Name
   ];
 
   return workbook;

@@ -98,6 +98,7 @@ export default function UniqueDimensions() {
     return inspectingDimension.products.filter(p =>
       (p.name || '').toLowerCase().includes(q) ||
       (p.jobName || '').toLowerCase().includes(q) ||
+      (p.plateName || '').toLowerCase().includes(q) ||
       (p.material || '').toLowerCase().includes(q) ||
       (p.colour || '').toLowerCase().includes(q) ||
       (p.category || '').toLowerCase().includes(q)
@@ -232,7 +233,7 @@ export default function UniqueDimensions() {
 
       {/* FILTER & SEARCH BAR */}
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 sm:p-5 space-y-4">
-        <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
+        <div className="flex flex-col xl:flex-row items-stretch xl:items-center justify-between gap-3">
           {/* Search Box */}
           <div className="relative flex-1">
             <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
@@ -613,6 +614,7 @@ export default function UniqueDimensions() {
                   <thead>
                     <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-bold text-slate-500 uppercase tracking-wider">
                       <th className="p-3">Product Name</th>
+                      <th className="p-3">Plate Name</th>
                       <th className="p-3">Label Name</th>
                       <th className="p-3">Industry</th>
                       <th className="p-3">Material & Colour</th>
@@ -622,6 +624,7 @@ export default function UniqueDimensions() {
                     {modalProducts.map((p) => (
                       <tr key={p._id} className="hover:bg-slate-50 transition">
                         <td className="p-3 font-bold text-slate-900">{p.name}</td>
+                        <td className="p-3 font-medium text-slate-700">{p.plateName || '—'}</td>
                         <td className="p-3 text-slate-600">
                           {p.jobName ? (
                             <span className="flex items-center gap-1 font-medium">

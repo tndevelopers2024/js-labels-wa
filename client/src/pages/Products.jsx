@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
 import api from '../api/axios';
 import { useAuth } from '../context/AuthContext';
 import { useNotification } from '../context/NotificationContext';
@@ -34,7 +34,7 @@ import SelectOrCreate from '../components/ui/SelectOrCreate';
 import ProductDetailsModal from '../components/ProductDetailsModal';
 import { LayoutFields, formatUps, formatSpacing, formatAcross } from '../components/ProductLayoutFields';
 
-const GROUP_GRID = 'md:grid-cols-[200px_minmax(0,1fr)_110px_150px_110px_24px]';
+const GROUP_GRID = 'xl:grid-cols-[200px_minmax(0,1fr)_110px_150px_110px_24px]';
 const distinct = (list, fn) => [...new Set(list.map(fn))];
 import { exportProductToExcel, exportAllProductsToExcel } from '../utils/exportUtils';
 
@@ -87,7 +87,11 @@ const PRESET_USAGE_CYCLES = [
   { value: 90, label: '90 Days (Quarterly)' }
 ];
 
-export default function Products() {
+/**
+ * @param {object} [formOnly] When set, only the Add/Edit Product popup is rendered, so other pages
+ * (e.g. the dimension page) can open it in place. { product?, prefill?, onClose, onSaved }
+ */
+export default function Products({ formOnly = null }) {
   const navigate = useNavigate();
   const { role, permissions } = useAuth();
   const notify = useNotification();
@@ -101,7 +105,6 @@ export default function Products() {
   // Products state
   const [products, setProducts] = useState([]); // flat list of every design (derived from groups)
   const [groups, setGroups] = useState([]); // products grouped by dimension
-  const location = useLocation();
   const [loading, setLoading] = useState(true);
   const [totalCount, setTotalCount] = useState(0);
   const [page, setPage] = useState(1);
@@ -193,6 +196,7 @@ export default function Products() {
     heightMm: '',
     unit: 'MM',
     jobName: '',
+    plateName: '',
     category: '',
     material: '',
     colour: '',
@@ -459,28 +463,6 @@ export default function Products() {
     return () => clearTimeout(timer);
   }, [search, categoryFilter, statusFilter, unitFilter, sortBy, page]);
 
-  // Dimension page can ask us to open the edit / add modal
-  useEffect(() => {
-    const st = location.state;
-    if (!st || loading) return;
-    if (st.editProductId) {
-      const target = products.find((p) => p._id === st.editProductId);
-      if (target) {
-        handleOpenEdit(target);
-        navigate(location.pathname, { replace: true, state: null });
-      }
-    } else if (st.addDimension) {
-      handleOpenAdd();
-      setFormData((prev) => ({
-        ...prev,
-        widthMm: String(st.addDimension.widthMm ?? ''),
-        heightMm: String(st.addDimension.heightMm ?? ''),
-        unit: st.addDimension.unit || 'MM'
-      }));
-      navigate(location.pathname, { replace: true, state: null });
-    }
-  }, [location.state, loading, products]);
-
   // Reset page to 1 when filters change
   const handleFilterChange = (setter, val) => {
     setter(val);
@@ -500,6 +482,7 @@ export default function Products() {
       heightMm: '',
       unit: 'MM',
       jobName: '',
+      plateName: '',
       category: '',
       material: '',
       colour: '',
@@ -522,6 +505,7 @@ export default function Products() {
       heightMm: product.heightMm != null ? String(product.heightMm) : '',
       unit: product.unit || 'MM',
       jobName: product.jobName || '',
+      plateName: product.plateName || '',
       category: product.category || '',
       material: product.material || '',
       colour: product.colour || '',
@@ -660,6 +644,7 @@ export default function Products() {
       heightMm: height,
       unit: (formData.unit || 'MM').toUpperCase(),
       jobName: formData.jobName ? formData.jobName.trim() : '',
+      plateName: (formData.plateName || '').trim(),
       category: formData.category ? formData.category.trim() : 'General',
       material: formData.material ? formData.material.trim() : '',
       colour: formData.colour ? formData.colour.trim() : '',
@@ -695,7 +680,8 @@ export default function Products() {
       }
 
       setShowModal(false);
-      fetchProducts();
+      if (formOnly) formOnly.onSaved?.();
+      else fetchProducts();
     } catch (err) {
       console.error('Error saving product:', err);
       notify.error(err.response?.data?.message || 'Failed to save product');
@@ -747,6 +733,261 @@ export default function Products() {
     }
     return '';
   }, [formData.widthMm, formData.heightMm, formData.unit]);
+
+  // Form-only mode: open on mount, tell the host page when the popup closes
+  const formOpenedRef = useRef(false);
+  useEffect(() => {
+    if (!formOnly) return;
+    if (formOnly.product) {
+      handleOpenEdit(formOnly.product);
+    } else {
+      handleOpenAdd();
+      if (formOnly.prefill) setFormData((prev) => ({ ...prev, ...formOnly.prefill }));
+    }
+  }, []);
+  useEffect(() => {
+    if (!formOnly) return;
+    if (showModal) {
+      formOpenedRef.current = true;
+    } else if (formOpenedRef.current) {
+      formOpenedRef.current = false;
+      formOnly.onClose?.();
+    }
+  }, [showModal]);
+
+  const formModal = showModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white w-full max-w-xl rounded-2xl shadow-2xl border border-slate-200 animate-scale-up my-8 relative">
+            {/* Modal Header */}
+            <div className="px-6 py-4.5 bg-slate-50 border-b border-slate-200 rounded-t-2xl flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 bg-red-50 text-red-600 rounded-xl">
+                  <Ruler size={18} className="stroke-[2.5]" />
+                </div>
+                <div>
+                  <h2 className="text-base font-bold text-slate-900">
+                    {isEditing ? 'Edit Product' : 'Add New Product'}
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    {isEditing
+                      ? 'Update label dimensions, material, and job specifications'
+                      : 'Create a dimension-based label specification'}
+                  </p>
+                </div>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={() => setShowModal(false)}
+                className="text-slate-400 hover:text-slate-600 hover:bg-slate-100"
+              >
+                <X size={18} />
+              </Button>
+            </div>
+
+            {/* Modal Form */}
+            <form onSubmit={handleSubmit} className="p-6 space-y-4 rounded-b-2xl">
+              {/* Row 1: Product Friendly Name */}
+              <div className="space-y-1.5">
+                <label className="block text-xs font-semibold text-slate-700">
+                  Product Friendly Name <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  placeholder='e.g. "4x45 Standard Label" or "10x15 Barcode Label"'
+                  value={formData.name}
+                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm text-slate-900 font-medium focus:bg-white focus:border-red-500 focus:ring-1 focus:ring-red-500 transition"
+                />
+              </div>
+
+              {/* Row 2: Size Unit Selection */}
+              <div className="space-y-1.5">
+                <label className="block text-xs font-semibold text-slate-700">
+                  Size Unit <span className="text-red-500">*</span>
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setFormData({ ...formData, unit: 'MM' })}
+                    className={`py-2 px-3 rounded-xl border text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
+                      (formData.unit || 'MM') === 'MM'
+                        ? 'bg-emerald-50 border-emerald-500 text-emerald-800 shadow-2xs'
+                        : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
+                    }`}
+                  >
+                    <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
+                    MM (Millimeters)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFormData({ ...formData, unit: 'MTR' })}
+                    className={`py-2 px-3 rounded-xl border text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
+                      formData.unit === 'MTR'
+                        ? 'bg-blue-50 border-blue-500 text-blue-800 shadow-2xs'
+                        : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
+                    }`}
+                  >
+                    <span className="w-2 h-2 rounded-full bg-blue-500"></span>
+                    MTR (Meters - Ribbon / Rolls)
+                  </button>
+                </div>
+              </div>
+
+              {/* Row 3: Width & Height */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Width ({formData.unit || 'MM'})
+                  </label>
+                  <input
+                    type="number"
+                    step="any"
+                    min="0"
+                    placeholder="e.g. 100"
+                    value={formData.widthMm}
+                    onChange={(e) => setFormData({ ...formData, widthMm: e.target.value })}
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm text-slate-900 font-medium focus:bg-white focus:border-red-500 focus:ring-1 focus:ring-red-500 transition font-mono"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Height / Length ({formData.unit || 'MM'})
+                  </label>
+                  <input
+                    type="number"
+                    step="any"
+                    min="0"
+                    placeholder={formData.unit === 'MTR' ? 'e.g. 300' : 'e.g. 75'}
+                    value={formData.heightMm}
+                    onChange={(e) => setFormData({ ...formData, heightMm: e.target.value })}
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm text-slate-900 font-medium focus:bg-white focus:border-red-500 focus:ring-1 focus:ring-red-500 transition font-mono"
+                  />
+                </div>
+              </div>
+
+              {/* Live Dimension Key Preview */}
+              {previewDimKey && (
+                <div className="p-3 rounded-xl bg-slate-900 text-white flex items-center justify-between border border-slate-800">
+                  <div className="flex items-center gap-2">
+                    <Ruler size={16} className="text-red-400 stroke-[2.5]" />
+                    <span className="text-xs text-slate-300">Generated Dimension Key:</span>
+                  </div>
+                  <span className="font-mono font-bold text-xs sm:text-sm text-red-400 bg-slate-800 px-2.5 py-0.5 rounded-lg">
+                    {previewDimKey}
+                  </span>
+                </div>
+              )}
+
+              {/* Plate Name */}
+              <div className="space-y-1.5">
+                <label className="block text-xs font-semibold text-slate-700">Plate Name</label>
+                <input
+                  type="text"
+                  value={formData.plateName}
+                  onChange={(e) => setFormData({ ...formData, plateName: e.target.value })}
+                  placeholder="e.g. PL-1024"
+                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm text-slate-900 font-medium focus:bg-white focus:border-red-500 focus:ring-1 focus:ring-red-500 transition"
+                />
+              </div>
+
+              {/* UPS / Spacing / Across */}
+              <LayoutFields
+                value={{ ups: formData.ups, spacing: formData.spacing, across: formData.across }}
+                onChange={(layout) => setFormData((prev) => ({ ...prev, ...layout }))}
+              />
+
+              {/* Row 3: Label Name & Category */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <SelectOrCreate
+                  label="Label Name"
+                  required
+                  placeholder="Select Label Name..."
+                  value={formData.jobName}
+                  onChange={(val) => setFormData({ ...formData, jobName: val })}
+                  options={jobNameOptions}
+                  onCreateOption={(newJob) => handleCreateOption('jobName', newJob)}
+                  onEditOption={(oldVal, newVal) => handleEditOption('jobName', oldVal, newVal)}
+                  onDeleteOption={(optVal) => handleDeleteOption('jobName', optVal)}
+                  icon={Briefcase}
+                  createPrompt="Add"
+                />
+
+                <SelectOrCreate
+                  label="Industry"
+                  placeholder="Select Industry..."
+                  value={formData.category}
+                  onChange={(val) => setFormData({ ...formData, category: val })}
+                  options={categoryOptions}
+                  onCreateOption={(newCat) => handleCreateOption('category', newCat)}
+                  onEditOption={(oldVal, newVal) => handleEditOption('category', oldVal, newVal)}
+                  onDeleteOption={(optVal) => handleDeleteOption('category', optVal)}
+                  icon={Tag}
+                  createPrompt="Add custom industry"
+                />
+              </div>
+
+              {/* Row 4: Material & Colour */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <SelectOrCreate
+                  label="Material"
+                  required
+                  placeholder="Select Material..."
+                  value={formData.material}
+                  onChange={(val) => setFormData({ ...formData, material: val })}
+                  options={materialOptions}
+                  onCreateOption={(newMat) => handleCreateOption('material', newMat)}
+                  onEditOption={(oldVal, newVal) => handleEditOption('material', oldVal, newVal)}
+                  onDeleteOption={(optVal) => handleDeleteOption('material', optVal)}
+                  icon={Box}
+                  createPrompt="Add"
+                />
+
+                <SelectOrCreate
+                  label="Colour"
+                  required
+                  placeholder="Select Colour..."
+                  value={formData.colour}
+                  onChange={(val) => setFormData({ ...formData, colour: val })}
+                  options={colourOptions}
+                  onCreateOption={(newCol) => handleCreateOption('colour', newCol)}
+                  onEditOption={(oldVal, newVal) => handleEditOption('colour', oldVal, newVal)}
+                  onDeleteOption={(optVal) => handleDeleteOption('colour', optVal)}
+                  icon={Palette}
+                  createPrompt="Add"
+                />
+              </div>
+
+              {/* Modal Actions */}
+              <div className="pt-4 border-t border-slate-100 flex items-center justify-end gap-2.5">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="md"
+                  onClick={() => setShowModal(false)}
+                  disabled={isSubmitting}
+                  className="text-slate-600 hover:bg-slate-100"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="md"
+                  loading={isSubmitting}
+                >
+                  {isEditing ? 'Save Changes' : 'Create Product'}
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      );
+
+  if (formOnly) return formModal || null;
 
   return (
     <div className="space-y-6 pb-12">
@@ -889,7 +1130,7 @@ export default function Products() {
               type="text"
               value={search}
               onChange={(e) => handleFilterChange(setSearch, e.target.value)}
-              placeholder="Search by dimension (e.g. 50x25), product, label name, or material..."
+              placeholder="Search by dimension (e.g. 50x25), product, plate name, label name, or material..."
               className="w-full pl-10 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 font-medium focus:bg-white focus:border-red-500 focus:ring-1 focus:ring-red-500 transition"
             />
             {search && (
@@ -1020,7 +1261,7 @@ export default function Products() {
         </div>
       ) : (
         <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
-          <div className={`hidden md:grid ${GROUP_GRID} gap-4 px-5 py-3 bg-slate-50/90 border-b border-slate-200/80 text-[11px] font-bold uppercase tracking-wider text-slate-500`}>
+          <div className={`hidden xl:grid ${GROUP_GRID} gap-4 px-5 py-3 bg-slate-50/90 border-b border-slate-200/80 text-[11px] font-bold uppercase tracking-wider text-slate-500`}>
             <span>Dimension</span>
             <span>Designs</span>
             <span className="text-center">UPS</span>
@@ -1032,6 +1273,7 @@ export default function Products() {
           <div className="divide-y divide-slate-100">
             {groups.map((g) => {
               const names = [...new Set(g.products.map((p) => p.name).filter(Boolean))];
+              const plates = [...new Set(g.products.map((p) => p.plateName).filter(Boolean))];
               const upsList = distinct(g.products, (p) => formatUps(p.ups));
               const spacingList = distinct(g.products, (p) => formatSpacing(p.spacing));
               const acrossList = distinct(g.products, (p) => formatAcross(p.across));
@@ -1039,8 +1281,8 @@ export default function Products() {
                 <button
                   key={`${g.dimensionKey}-${g.unit}`}
                   type="button"
-                  onClick={() => navigate(`/products/dimension/${encodeURIComponent(g.dimensionKey)}`)}
-                  className={`w-full text-left px-4 sm:px-5 py-3.5 grid grid-cols-1 ${GROUP_GRID} gap-2 md:gap-4 items-center hover:bg-slate-50 transition-colors cursor-pointer group`}
+                  onClick={() => navigate(`/products/dimension/${encodeURIComponent(g.dimensionKey)}`, { state: { search } })}
+                  className={`w-full text-left px-4 sm:px-5 py-3.5 grid grid-cols-1 ${GROUP_GRID} gap-2 xl:gap-4 items-center hover:bg-slate-50 transition-colors cursor-pointer group`}
                   title="Open all designs and production details for this size"
                 >
                   <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-slate-900 text-white font-mono font-bold text-xs rounded-lg border border-slate-800 w-fit">
@@ -1056,24 +1298,30 @@ export default function Products() {
                       {names.slice(0, 3).join(', ')}
                       {names.length > 3 ? ` +${names.length - 3} more` : ''}
                     </span>
+                    {plates.length > 0 && (
+                      <span className="block text-xs text-slate-500 truncate">
+                        Plate: {plates.slice(0, 3).join(', ')}
+                        {plates.length > 3 ? ` +${plates.length - 3} more` : ''}
+                      </span>
+                    )}
                   </span>
 
-                  <span className="flex flex-wrap md:justify-center gap-1.5 text-xs font-semibold text-slate-700">
-                    <span className="md:hidden text-[11px] font-bold uppercase text-slate-400">UPS:</span>
+                  <span className="flex flex-wrap xl:justify-center gap-1.5 text-xs font-semibold text-slate-700">
+                    <span className="xl:hidden text-[11px] font-bold uppercase text-slate-400">UPS:</span>
                     {upsList.join(', ')}
                   </span>
 
-                  <span className="flex flex-wrap md:justify-center gap-1.5 text-xs font-semibold text-slate-700">
-                    <span className="md:hidden text-[11px] font-bold uppercase text-slate-400">Spacing:</span>
+                  <span className="flex flex-wrap xl:justify-center gap-1.5 text-xs font-semibold text-slate-700">
+                    <span className="xl:hidden text-[11px] font-bold uppercase text-slate-400">Spacing:</span>
                     {spacingList.join(', ')}
                   </span>
 
-                  <span className="flex flex-wrap md:justify-center gap-1.5 text-xs font-semibold text-slate-700">
-                    <span className="md:hidden text-[11px] font-bold uppercase text-slate-400">Across:</span>
+                  <span className="flex flex-wrap xl:justify-center gap-1.5 text-xs font-semibold text-slate-700">
+                    <span className="xl:hidden text-[11px] font-bold uppercase text-slate-400">Across:</span>
                     {acrossList.join(', ')}
                   </span>
 
-                  <ChevronRight size={18} className="hidden md:block text-slate-300 group-hover:text-slate-700 transition" />
+                  <ChevronRight size={18} className="hidden xl:block text-slate-300 group-hover:text-slate-700 transition" />
                 </button>
               );
             })}
@@ -1082,225 +1330,7 @@ export default function Products() {
       )}
 
       {/* Add / Edit Product Modal */}
-      {showModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white w-full max-w-xl rounded-2xl shadow-2xl border border-slate-200 animate-scale-up my-8 relative">
-            {/* Modal Header */}
-            <div className="px-6 py-4.5 bg-slate-50 border-b border-slate-200 rounded-t-2xl flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <div className="p-2 bg-red-50 text-red-600 rounded-xl">
-                  <Ruler size={18} className="stroke-[2.5]" />
-                </div>
-                <div>
-                  <h2 className="text-base font-bold text-slate-900">
-                    {isEditing ? 'Edit Product' : 'Add New Product'}
-                  </h2>
-                  <p className="text-xs text-slate-500">
-                    {isEditing
-                      ? 'Update label dimensions, material, and job specifications'
-                      : 'Create a dimension-based label specification'}
-                  </p>
-                </div>
-              </div>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                onClick={() => setShowModal(false)}
-                className="text-slate-400 hover:text-slate-600 hover:bg-slate-100"
-              >
-                <X size={18} />
-              </Button>
-            </div>
-
-            {/* Modal Form */}
-            <form onSubmit={handleSubmit} className="p-6 space-y-4 rounded-b-2xl">
-              {/* Row 1: Product Friendly Name */}
-              <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-slate-700">
-                  Product Friendly Name <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder='e.g. "4x45 Standard Label" or "10x15 Barcode Label"'
-                  value={formData.name}
-                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm text-slate-900 font-medium focus:bg-white focus:border-red-500 focus:ring-1 focus:ring-red-500 transition"
-                />
-              </div>
-
-              {/* Row 2: Size Unit Selection */}
-              <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-slate-700">
-                  Size Unit <span className="text-red-500">*</span>
-                </label>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setFormData({ ...formData, unit: 'MM' })}
-                    className={`py-2 px-3 rounded-xl border text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
-                      (formData.unit || 'MM') === 'MM'
-                        ? 'bg-emerald-50 border-emerald-500 text-emerald-800 shadow-2xs'
-                        : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
-                    }`}
-                  >
-                    <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-                    MM (Millimeters)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setFormData({ ...formData, unit: 'MTR' })}
-                    className={`py-2 px-3 rounded-xl border text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
-                      formData.unit === 'MTR'
-                        ? 'bg-blue-50 border-blue-500 text-blue-800 shadow-2xs'
-                        : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
-                    }`}
-                  >
-                    <span className="w-2 h-2 rounded-full bg-blue-500"></span>
-                    MTR (Meters - Ribbon / Rolls)
-                  </button>
-                </div>
-              </div>
-
-              {/* Row 3: Width & Height */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-semibold text-slate-700">
-                    Width ({formData.unit || 'MM'})
-                  </label>
-                  <input
-                    type="number"
-                    step="any"
-                    min="0"
-                    placeholder="e.g. 100"
-                    value={formData.widthMm}
-                    onChange={(e) => setFormData({ ...formData, widthMm: e.target.value })}
-                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm text-slate-900 font-medium focus:bg-white focus:border-red-500 focus:ring-1 focus:ring-red-500 transition font-mono"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-semibold text-slate-700">
-                    Height / Length ({formData.unit || 'MM'})
-                  </label>
-                  <input
-                    type="number"
-                    step="any"
-                    min="0"
-                    placeholder={formData.unit === 'MTR' ? 'e.g. 300' : 'e.g. 75'}
-                    value={formData.heightMm}
-                    onChange={(e) => setFormData({ ...formData, heightMm: e.target.value })}
-                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm text-slate-900 font-medium focus:bg-white focus:border-red-500 focus:ring-1 focus:ring-red-500 transition font-mono"
-                  />
-                </div>
-              </div>
-
-              {/* Live Dimension Key Preview */}
-              {previewDimKey && (
-                <div className="p-3 rounded-xl bg-slate-900 text-white flex items-center justify-between border border-slate-800">
-                  <div className="flex items-center gap-2">
-                    <Ruler size={16} className="text-red-400 stroke-[2.5]" />
-                    <span className="text-xs text-slate-300">Generated Dimension Key:</span>
-                  </div>
-                  <span className="font-mono font-bold text-xs sm:text-sm text-red-400 bg-slate-800 px-2.5 py-0.5 rounded-lg">
-                    {previewDimKey}
-                  </span>
-                </div>
-              )}
-
-              {/* UPS / Spacing / Across */}
-              <LayoutFields
-                value={{ ups: formData.ups, spacing: formData.spacing, across: formData.across }}
-                onChange={(layout) => setFormData((prev) => ({ ...prev, ...layout }))}
-              />
-
-              {/* Row 3: Label Name & Category */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <SelectOrCreate
-                  label="Label Name"
-                  required
-                  placeholder="Select Label Name..."
-                  value={formData.jobName}
-                  onChange={(val) => setFormData({ ...formData, jobName: val })}
-                  options={jobNameOptions}
-                  onCreateOption={(newJob) => handleCreateOption('jobName', newJob)}
-                  onEditOption={(oldVal, newVal) => handleEditOption('jobName', oldVal, newVal)}
-                  onDeleteOption={(optVal) => handleDeleteOption('jobName', optVal)}
-                  icon={Briefcase}
-                  createPrompt="Add"
-                />
-
-                <SelectOrCreate
-                  label="Industry"
-                  placeholder="Select Industry..."
-                  value={formData.category}
-                  onChange={(val) => setFormData({ ...formData, category: val })}
-                  options={categoryOptions}
-                  onCreateOption={(newCat) => handleCreateOption('category', newCat)}
-                  onEditOption={(oldVal, newVal) => handleEditOption('category', oldVal, newVal)}
-                  onDeleteOption={(optVal) => handleDeleteOption('category', optVal)}
-                  icon={Tag}
-                  createPrompt="Add custom industry"
-                />
-              </div>
-
-              {/* Row 4: Material & Colour */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <SelectOrCreate
-                  label="Material"
-                  required
-                  placeholder="Select Material..."
-                  value={formData.material}
-                  onChange={(val) => setFormData({ ...formData, material: val })}
-                  options={materialOptions}
-                  onCreateOption={(newMat) => handleCreateOption('material', newMat)}
-                  onEditOption={(oldVal, newVal) => handleEditOption('material', oldVal, newVal)}
-                  onDeleteOption={(optVal) => handleDeleteOption('material', optVal)}
-                  icon={Box}
-                  createPrompt="Add"
-                />
-
-                <SelectOrCreate
-                  label="Colour"
-                  required
-                  placeholder="Select Colour..."
-                  value={formData.colour}
-                  onChange={(val) => setFormData({ ...formData, colour: val })}
-                  options={colourOptions}
-                  onCreateOption={(newCol) => handleCreateOption('colour', newCol)}
-                  onEditOption={(oldVal, newVal) => handleEditOption('colour', oldVal, newVal)}
-                  onDeleteOption={(optVal) => handleDeleteOption('colour', optVal)}
-                  icon={Palette}
-                  createPrompt="Add"
-                />
-              </div>
-
-              {/* Modal Actions */}
-              <div className="pt-4 border-t border-slate-100 flex items-center justify-end gap-2.5">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="md"
-                  onClick={() => setShowModal(false)}
-                  disabled={isSubmitting}
-                  className="text-slate-600 hover:bg-slate-100"
-                >
-                  Cancel
-                </Button>
-                <Button
-                  type="submit"
-                  variant="primary"
-                  size="md"
-                  loading={isSubmitting}
-                >
-                  {isEditing ? 'Save Changes' : 'Create Product'}
-                </Button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      {formModal}
 
       {/* Import Products Modal */}
       {showImportModal && (

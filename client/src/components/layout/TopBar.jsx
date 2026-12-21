@@ -243,7 +243,7 @@ export default function TopBar() {
 
     const targetCustId = rem.customer?._id || rem.customer;
     if (targetCustId) {
-      navigate(`/followups/${targetCustId}`);
+      navigate(`/followups/${targetCustId}`, { state: { recordType: 'customer' } });
     } else {
       navigate('/reminders');
     }
@@ -447,10 +447,11 @@ export default function TopBar() {
                   <button
                     type="button"
                     onClick={handleMarkAllMessagesRead}
+                    title="Mark all read"
                     className="text-[11px] text-slate-300 hover:text-white flex items-center gap-1 font-medium cursor-pointer"
                   >
                     <CheckCheck size={13} />
-                    <span>Mark all read</span>
+                    <span className="hidden sm:inline">Mark all read</span>
                   </button>
                 )}
                 <Link to="/reminders" onClick={() => setIsMessageOpen(false)} className="text-[11px] text-amber-400 hover:underline font-semibold">
@@ -534,10 +535,11 @@ export default function TopBar() {
                   <button
                     type="button"
                     onClick={handleMarkAllNotifsRead}
+                    title="Mark all read"
                     className="text-[11px] text-slate-300 hover:text-white flex items-center gap-1 font-medium cursor-pointer"
                   >
                     <CheckCheck size={13} />
-                    <span>Mark all read</span>
+                    <span className="hidden sm:inline">Mark all read</span>
                   </button>
                 )}
                 <Link to="/leads" onClick={() => setIsNotifOpen(false)} className="text-[11px] text-red-400 hover:underline font-semibold">

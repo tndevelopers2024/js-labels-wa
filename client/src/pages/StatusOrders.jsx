@@ -445,9 +445,9 @@ export default function StatusOrders({ status: propStatus }) {
       </div>
 
       {/* 4 Focused KPI Metric Summary Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-4">
         {/* Total Status Orders */}
-        <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-2xs flex items-center gap-3">
+        <div className="bg-white p-3 sm:p-4 rounded-2xl border border-slate-200/80 shadow-2xs flex items-center gap-2 sm:gap-3 min-w-0">
           <div className={`w-10 h-10 rounded-xl ${config.kpiBg} flex items-center justify-center shrink-0`}>
             {config.icon}
           </div>
@@ -463,7 +463,7 @@ export default function StatusOrders({ status: propStatus }) {
         </div>
 
         {/* Total Label Units */}
-        <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-2xs flex items-center gap-3">
+        <div className="bg-white p-3 sm:p-4 rounded-2xl border border-slate-200/80 shadow-2xs flex items-center gap-2 sm:gap-3 min-w-0">
           <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
             <Package size={18} />
           </div>
@@ -476,7 +476,7 @@ export default function StatusOrders({ status: propStatus }) {
         </div>
 
         {/* Total Value */}
-        <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-2xs flex items-center gap-3">
+        <div className="bg-white p-3 sm:p-4 rounded-2xl border border-slate-200/80 shadow-2xs flex items-center gap-2 sm:gap-3 min-w-0">
           <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
             <Sparkles size={18} />
           </div>
@@ -489,7 +489,7 @@ export default function StatusOrders({ status: propStatus }) {
         </div>
 
         {/* Unique Accounts */}
-        <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-2xs flex items-center gap-3">
+        <div className="bg-white p-3 sm:p-4 rounded-2xl border border-slate-200/80 shadow-2xs flex items-center gap-2 sm:gap-3 min-w-0">
           <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
             <Building2 size={18} />
           </div>

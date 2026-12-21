@@ -39,6 +39,7 @@ const getProducts = async (req, res) => {
         { dimensionKey: searchRegex },
         { category: searchRegex },
         { jobName: searchRegex },
+        { plateName: searchRegex },
         { material: searchRegex },
         { colour: searchRegex },
         { unit: searchRegex }
@@ -126,6 +127,7 @@ const exportAllProductsExcel = async (req, res) => {
         { dimensionKey: searchRegex },
         { category: searchRegex },
         { jobName: searchRegex },
+        { plateName: searchRegex },
         { material: searchRegex },
         { colour: searchRegex },
         { unit: searchRegex }
@@ -191,6 +193,7 @@ const importProductsExcel = async (req, res) => {
         existing.heightMm = item.heightMm;
         existing.unit = item.unit;
         existing.jobName = item.jobName || existing.jobName;
+        existing.plateName = item.plateName || existing.plateName;
         existing.material = item.material || existing.material;
         existing.colour = item.colour || existing.colour;
         existing.category = item.category || existing.category;
@@ -218,6 +221,7 @@ const importProductsExcel = async (req, res) => {
           notes: item.notes,
           unitPrice: item.unitPrice,
           defaultUsageCycleDays: item.defaultUsageCycleDays,
+          plateName: item.plateName || '',
           ups: item.ups != null ? item.ups : 1,
           spacing: item.spacing || 'without',
           across: item.across != null ? item.across : 1
@@ -292,7 +296,8 @@ const createProduct = async (req, res) => {
       status,
       ups,
       spacing,
-      across
+      across,
+      plateName
     } = req.body;
 
     if (!name || !name.trim()) {
@@ -359,6 +364,7 @@ const createProduct = async (req, res) => {
       material: finalMaterial,
       colour: finalColour,
       category: category ? category.trim() : 'General',
+      plateName: (plateName || '').trim(),
       ups: toPositiveInt(ups),
       spacing: normalizeSpacing(spacing),
       across: toPositiveInt(across),
@@ -400,7 +406,8 @@ const updateProduct = async (req, res) => {
       status,
       ups,
       spacing,
-      across
+      across,
+      plateName
     } = req.body;
 
     const product = await Product.findById(id);
@@ -464,6 +471,7 @@ const updateProduct = async (req, res) => {
       product.notes = notes ? notes.trim() : '';
     }
 
+    if (plateName !== undefined) product.plateName = String(plateName || '').trim();
     if (ups !== undefined) product.ups = toPositiveInt(ups, product.ups || 1);
     if (spacing !== undefined) product.spacing = normalizeSpacing(spacing, product.spacing || 'without');
     if (across !== undefined) product.across = toPositiveInt(across, product.across || 1);
@@ -716,6 +724,7 @@ const exportProductExcel = async (req, res) => {
       ['Material', product.material || '—', 'Status', (product.status || 'active').toUpperCase()],
       ['UPS', `${product.ups || 1}UPS`, 'Spacing', spacingLabel(product.spacing)],
       ['Across', `${product.across || 1}A`, 'Size Unit', unit],
+      ['Plate Name', product.plateName || '—', '', ''],
       ['Default Usage Cycle', `${product.defaultUsageCycleDays || 30} Days`, 'Unit Price', product.unitPrice ? `₹${product.unitPrice}` : '—'],
       ['Total Job Time Records', `${sortedTimes.length} Logged`, 'Latest Job Time', latestTime ? `${latestTime.timeSpent} (on ${latestTime.date})` : 'None Logged'],
       ['Created At', product.createdAt ? new Date(product.createdAt).toLocaleString('en-IN') : '—', 'Last Updated', product.updatedAt ? new Date(product.updatedAt).toLocaleString('en-IN') : '—']
@@ -960,6 +969,7 @@ const getUniqueDimensions = async (req, res) => {
               _id: '$_id',
               name: '$name',
               jobName: '$jobName',
+              plateName: '$plateName',
               category: '$category',
               material: '$material',
               colour: '$colour',
@@ -975,6 +985,7 @@ const getUniqueDimensions = async (req, res) => {
               ups: '$ups',
               spacing: '$spacing',
               across: '$across',
+              plateName: '$plateName',
               updatedAt: '$updatedAt'
             }
           }
@@ -1016,7 +1027,7 @@ const getUniqueDimensions = async (req, res) => {
         d.displayDimension.toLowerCase().includes(q) ||
         d.industries.some(i => (i || '').toLowerCase().includes(q)) ||
         d.materials.some(m => (m || '').toLowerCase().includes(q)) ||
-        d.products.some(p => (p.name || '').toLowerCase().includes(q) || (p.jobName || '').toLowerCase().includes(q))
+        d.products.some(p => (p.name || '').toLowerCase().includes(q) || (p.jobName || '').toLowerCase().includes(q) || (p.plateName || '').toLowerCase().includes(q))
       );
     }
 
@@ -1069,6 +1080,7 @@ const getIndustriesSummary = async (req, res) => {
               _id: '$_id',
               name: '$name',
               jobName: '$jobName',
+              plateName: '$plateName',
               category: '$category',
               material: '$material',
               colour: '$colour',
@@ -1101,7 +1113,7 @@ const getIndustriesSummary = async (req, res) => {
       industries = industries.filter(i =>
         i.industry.toLowerCase().includes(q) ||
         i.uniqueDimensions.some(d => (d || '').toLowerCase().includes(q)) ||
-        i.products.some(p => (p.name || '').toLowerCase().includes(q) || (p.jobName || '').toLowerCase().includes(q))
+        i.products.some(p => (p.name || '').toLowerCase().includes(q) || (p.jobName || '').toLowerCase().includes(q) || (p.plateName || '').toLowerCase().includes(q))
       );
     }
 

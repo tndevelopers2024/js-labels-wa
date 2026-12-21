@@ -326,6 +326,7 @@ async function computeAllForecastsEngine(trailingMonthsCount = 2, targetDate = n
           widthMm: pCatalog.widthMm || null,
           heightMm: pCatalog.heightMm || null,
           unitPrice: pCatalog.unitPrice ?? null,
+          plateName: pCatalog.plateName || '',
           ups: pCatalog.ups || 1,
           spacing: pCatalog.spacing || 'without',
           across: pCatalog.across || 1,
@@ -1205,6 +1206,29 @@ const exportAllProductionExcel = async (req, res) => {
       }
     });
 
+    // Everything sold in the live month, so products without forecast history are listed too
+    const now = new Date();
+    const liveYearMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const currentMonthAllAgg = await Order.aggregate([
+      { $match: { isDeleted: { $ne: true }, status: { $ne: 'cancelled' } } },
+      { $addFields: { orderYearMonth: { $dateToString: { format: '%Y-%m', date: { $ifNull: ['$orderDate', '$createdAt'] } } } } },
+      { $match: { orderYearMonth: liveYearMonth } },
+      { $unwind: '$lineItems' },
+      {
+        $group: {
+          _id: { name: '$lineItems.name', dimensionKey: '$lineItems.dimensionKey' },
+          productName: { $first: '$lineItems.name' },
+          dimensionKey: { $first: '$lineItems.dimensionKey' },
+          totalQty: { $sum: '$lineItems.qty' },
+          totalRevenue: {
+            $sum: { $ifNull: ['$lineItems.lineTotal', { $multiply: ['$lineItems.qty', { $ifNull: ['$lineItems.price', 0] }] }] }
+          },
+          distinctOrders: { $addToSet: '$_id' },
+          distinctCustomers: { $addToSet: '$customerId' }
+        }
+      }
+    ]);
+
     currentMonthAllAgg.forEach(item => {
       const pName = item.productName || item._id.name;
       const dimKey = item.dimensionKey || item._id.dimensionKey || 'Standard';
@@ -1268,7 +1292,7 @@ const exportAllProductionExcel = async (req, res) => {
       views: [{ state: 'frozen', xSplit: 0, ySplit: 4, showGridLines: true }]
     });
 
-    ws1.mergeCells('A1:Q1');
+    ws1.mergeCells('A1:R1');
     const t1 = ws1.getCell('A1');
     t1.value = 'JS LABELS — COMPLETE PRODUCT PRODUCTION & DEMAND FORECAST REPORT';
     t1.font = titleFont;
@@ -1276,7 +1300,7 @@ const exportAllProductionExcel = async (req, res) => {
     t1.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
     ws1.getRow(1).height = 32;
 
-    ws1.mergeCells('A2:Q2');
+    ws1.mergeCells('A2:R2');
     const s1 = ws1.getCell('A2');
     s1.value = `Planning Horizon: Trailing ${N} Months  |  Upcoming Forecast Period: ${forecastForMonth}  |  Live Sales Month: ${currentMonthFormatted}  |  Total Products: ${productsList.length}  |  Exported: ${now.toLocaleString('en-IN')}`;
     s1.font = { name: 'Segoe UI', size: 9, italic: true, color: { argb: 'FFCBD5E1' } };
@@ -1303,7 +1327,8 @@ const exportAllProductionExcel = async (req, res) => {
       { name: 'Top Customer Demand Drivers', width: 35, align: 'left' },
       { name: 'UPS', width: 10, align: 'center' },
       { name: 'Spacing', width: 18, align: 'center' },
-      { name: 'Across', width: 10, align: 'center' }
+      { name: 'Across', width: 10, align: 'center' },
+      { name: 'Plate Name', width: 22, align: 'left' }
     ];
 
     const hRow1 = ws1.getRow(4);
@@ -1350,7 +1375,8 @@ const exportAllProductionExcel = async (req, res) => {
         p.averagePerMonth != null ? p.averagePerMonth : '—',
         p.sumTrailing || 0,
         p.topContributingCustomers || '—',
-        ...layoutCells(productCatalogMap[p.productName])
+        ...layoutCells(productCatalogMap[p.productName]),
+        productCatalogMap[p.productName]?.plateName || '—'
       ];
 
       rowValues.forEach((val, cIdx) => {
@@ -1606,6 +1632,7 @@ const exportProductProductionExcel = async (req, res) => {
       ['Dimension Key', `[${cleanDimKey}]`, 'Dimension Size (mm)', formatDim(cleanDimKey)],
       ['UPS', layoutCells(prodDoc || {})[0], 'Spacing', layoutCells(prodDoc || {})[1]],
       ['Across', layoutCells(prodDoc || {})[2], 'Size Unit', (prodDoc?.unit || 'MM').toUpperCase()],
+      ['Plate Name', prodDoc?.plateName || '—', 'Label Name', prodDoc?.jobName || '—'],
       ['Planning Horizon', `Trailing ${N} Completed Months`, 'Upcoming Planning Month', dimForecast.forecastForMonth || 'Upcoming Month'],
       ['Upcoming Demand Forecast', productBreakdown.forecastRangeHigh != null ? `~${productBreakdown.forecastRangeHigh.toLocaleString('en-IN')} Labels` : 'Insufficient History', 'Live Month Progress', `${dimForecast.currentMonth || 'Current Month'} (${(productBreakdown.currentMonthSoldQty || 0).toLocaleString('en-IN')} Sold)`]
     ];
@@ -1900,7 +1927,7 @@ const exportDimensionProductionExcel = async (req, res) => {
     ws.getRow(curRowIdx).height = 24;
     curRowIdx++;
 
-    const varHeaders = ['#', 'Product Name', 'Label Name', 'Industry', 'Material', 'Colour', 'UPS', 'Spacing', 'Across', 'This Month Sold', 'Upcoming Forecast'];
+    const varHeaders = ['#', 'Product Name', 'Label Name', 'Industry', 'Material', 'Colour', 'UPS', 'Spacing', 'Across', 'This Month Sold', 'Upcoming Forecast', 'Plate Name'];
     const hRowVar = ws.getRow(curRowIdx);
     hRowVar.height = 24;
     varHeaders.forEach((h, idx) => {
@@ -1909,7 +1936,7 @@ const exportDimensionProductionExcel = async (req, res) => {
       cell.font = { name: 'Segoe UI', size: 9.5, bold: true, color: { argb: 'FF0F172A' } };
       cell.fill = sectionFill;
       cell.border = thinBorder;
-      cell.alignment = { vertical: 'middle', horizontal: idx >= 9 ? 'right' : (idx >= 6 ? 'center' : 'left') };
+      cell.alignment = { vertical: 'middle', horizontal: idx === 9 || idx === 10 ? 'right' : (idx >= 6 && idx < 9 ? 'center' : 'left') };
     });
     curRowIdx++;
 
@@ -1927,21 +1954,22 @@ const exportDimensionProductionExcel = async (req, res) => {
           v.colour || '—',
           ...layoutCells(v),
           v.currentMonthSoldQty || 0,
-          v.forecastRangeHigh != null ? `~${v.forecastRangeHigh.toLocaleString('en-IN')}` : 'Insufficient Data'
+          v.forecastRangeHigh != null ? `~${v.forecastRangeHigh.toLocaleString('en-IN')}` : 'Insufficient Data',
+          v.plateName || '—'
         ];
         vals.forEach((val, cIdx) => {
           const cell = row.getCell(cIdx + 1);
           cell.value = val;
           cell.font = { name: 'Segoe UI', size: 9.5, color: { argb: 'FF1E293B' } };
           cell.border = thinBorder;
-          cell.alignment = { vertical: 'middle', horizontal: cIdx >= 9 ? 'right' : (cIdx >= 6 ? 'center' : 'left') };
+          cell.alignment = { vertical: 'middle', horizontal: cIdx === 9 || cIdx === 10 ? 'right' : (cIdx >= 6 && cIdx < 9 ? 'center' : 'left') };
           if (cIdx === 9 && typeof val === 'number') cell.numFmt = '#,##0';
         });
         curRowIdx++;
       });
     } else {
       const row = ws.getRow(curRowIdx);
-      ws.mergeCells(`A${curRowIdx}:K${curRowIdx}`);
+      ws.mergeCells(`A${curRowIdx}:L${curRowIdx}`);
       row.getCell('A').value = 'No specific product variants recorded under this dimension.';
       row.getCell('A').font = { name: 'Segoe UI', size: 9, italic: true, color: { argb: 'FF64748B' } };
       row.height = 20;

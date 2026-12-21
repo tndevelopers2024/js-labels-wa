@@ -431,10 +431,10 @@ export default function Settings() {
 
               {/* Role Selector Tabs */}
               <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-5 space-y-5">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
-                  <div className="flex items-center gap-2">
+                <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 pb-4 border-b border-slate-100">
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
                     <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Select Role to Manage:</span>
-                    <div className="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200/80">
+                    <div className="inline-flex flex-wrap rounded-xl bg-slate-100 p-1 border border-slate-200/80">
                       <button
                         type="button"
                         onClick={() => setActiveRoleTab('manager')}
@@ -470,7 +470,7 @@ export default function Settings() {
                   </div>
 
                   {/* Quick Action Buttons for the active role */}
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
                       onClick={() => handleGrantAll(activeRoleTab)}
@@ -504,7 +504,7 @@ export default function Settings() {
                 </div>
 
                 {/* Role Description Banner */}
-                <div className="bg-slate-50/80 rounded-xl p-3.5 border border-slate-200/60 flex items-center justify-between gap-3 text-xs">
+                <div className="bg-slate-50/80 rounded-xl p-3.5 border border-slate-200/60 flex flex-wrap items-center justify-between gap-3 text-xs">
                   <div className="flex items-center gap-2.5">
                     <span className={`px-2.5 py-1 rounded-lg font-bold border text-xs ${ROLE_INFO[activeRoleTab].badgeClass}`}>
                       {ROLE_INFO[activeRoleTab].label}

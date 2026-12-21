@@ -723,7 +723,7 @@ const exportMonthlyReportExcel = async (req, res) => {
         populate: { path: 'salesExecutive', select: 'name email' }
       })
       .populate('salesExecutive', 'name email role')
-      .populate('lineItems.productId', 'name jobName dimensionKey widthMm heightMm unit category material colour defaultUsageCycleDays unitPrice ups spacing across')
+      .populate('lineItems.productId', 'name jobName dimensionKey widthMm heightMm unit category material colour defaultUsageCycleDays unitPrice ups spacing across plateName')
       .sort({ orderDate: -1, createdAt: -1 });
 
     const workbook = new ExcelJS.Workbook();
@@ -836,6 +836,7 @@ const exportMonthlyReportExcel = async (req, res) => {
           productMap.set(prodKey, {
             name: prodName,
             jobName: p.jobName || '—',
+            plateName: p.plateName || '—',
             dimensionKey: dimKey,
             widthMm: p.widthMm || '—',
             heightMm: p.heightMm || '—',
@@ -1269,7 +1270,8 @@ const exportMonthlyReportExcel = async (req, res) => {
       'Total Quantity (Units)',
       'Total Revenue (₹)',
       'Avg Unit Price (₹)',
-      'Customers Who Purchased'
+      'Customers Who Purchased',
+      'Plate Name'
     ];
 
     const pHRow = prodSumSheet.getRow(1);
@@ -1281,7 +1283,7 @@ const exportMonthlyReportExcel = async (req, res) => {
       cell.border = thinBorder;
       cell.alignment = { vertical: 'middle', horizontal: 'left' };
     });
-    prodSumSheet.autoFilter = 'A1:Q1';
+    prodSumSheet.autoFilter = 'A1:R1';
 
     let pRowIdx = 2;
     productsList.forEach((p, idx) => {
@@ -1304,7 +1306,8 @@ const exportMonthlyReportExcel = async (req, res) => {
         p.totalUnits,
         p.totalRevenue,
         avgUnitPrice,
-        Array.from(p.customersSet).join(', ') || '—'
+        Array.from(p.customersSet).join(', ') || '—',
+        p.plateName
       ];
       row.height = 20;
       row.eachCell((cell, colNum) => {
@@ -1319,7 +1322,7 @@ const exportMonthlyReportExcel = async (req, res) => {
     const prodTotRow = prodSumSheet.getRow(pRowIdx);
     prodTotRow.values = [
       'TOTALS', `${productsList.length} Products`, '', '', '', '', '', '', '', '', '',
-      orders.length, customersList.length, grandUnits, grandRevenue, '', ''
+      orders.length, customersList.length, grandUnits, grandRevenue, '', '', ''
     ];
     prodSumSheet.mergeCells(`B${pRowIdx}:K${pRowIdx}`);
     prodTotRow.height = 24;
@@ -1335,7 +1338,7 @@ const exportMonthlyReportExcel = async (req, res) => {
       { key: 'G', width: 10 }, { key: 'H', width: 18 }, { key: 'I', width: 14 },
       { key: 'J', width: 18 }, { key: 'K', width: 16 }, { key: 'L', width: 14 },
       { key: 'M', width: 16 }, { key: 'N', width: 20 }, { key: 'O', width: 18 },
-      { key: 'P', width: 16 }, { key: 'Q', width: 42 }
+      { key: 'P', width: 16 }, { key: 'Q', width: 42 }, { key: 'R', width: 22 }
     ];
 
     // -------------------------------------------------------------
@@ -1367,7 +1370,8 @@ const exportMonthlyReportExcel = async (req, res) => {
       'Sales Executive',
       'UPS',
       'Spacing',
-      'Across'
+      'Across',
+      'Plate Name'
     ];
 
     const iHRow = itemsSheet.getRow(1);
@@ -1379,7 +1383,7 @@ const exportMonthlyReportExcel = async (req, res) => {
       cell.border = thinBorder;
       cell.alignment = { vertical: 'middle', horizontal: 'left' };
     });
-    itemsSheet.autoFilter = 'A1:Y1';
+    itemsSheet.autoFilter = 'A1:Z1';
 
     let iRowIdx = 2;
     let grandLineTotal = 0;
@@ -1426,7 +1430,8 @@ const exportMonthlyReportExcel = async (req, res) => {
           lineTot > 0 ? lineTot : 0,
           li.description || '—',
           ord.salesExecutive?.name || 'Unassigned',
-          ...layoutCells(p)
+          ...layoutCells(p),
+          p.plateName || '—'
         ];
         row.height = 20;
 
@@ -1443,7 +1448,7 @@ const exportMonthlyReportExcel = async (req, res) => {
     const itemTotRow = itemsSheet.getRow(iRowIdx);
     itemTotRow.values = [
       'TOTAL UNITS & LINE VALUES', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '',
-      grandUnits, '', grandLineTotal, '', '', '', '', ''
+      grandUnits, '', grandLineTotal, '', '', '', '', '', ''
     ];
     itemsSheet.mergeCells(`A${iRowIdx}:Q${iRowIdx}`);
     itemTotRow.height = 24;
@@ -1462,7 +1467,7 @@ const exportMonthlyReportExcel = async (req, res) => {
       { key: 'P', width: 14 }, { key: 'Q', width: 16 }, { key: 'R', width: 16 },
       { key: 'S', width: 14 }, { key: 'T', width: 16 }, { key: 'U', width: 28 },
       { key: 'V', width: 18 }, { key: 'W', width: 10 }, { key: 'X', width: 18 },
-      { key: 'Y', width: 10 }
+      { key: 'Y', width: 10 }, { key: 'Z', width: 22 }
     ];
 
     // Set Response Headers and Stream Download
@@ -1504,7 +1509,7 @@ const exportIndividualCustomerReportExcel = async (req, res) => {
     const { filter, periodLabel } = buildOrderFilter({ ...req.query, customerId });
     const orders = await Order.find(filter)
       .populate('salesExecutive', 'name email role')
-      .populate('lineItems.productId', 'name dimensionKey widthMm heightMm unit category material ups spacing across')
+      .populate('lineItems.productId', 'name dimensionKey widthMm heightMm unit category material ups spacing across plateName')
       .sort({ orderDate: -1 });
 
     const workbook = new ExcelJS.Workbook();
@@ -1674,7 +1679,8 @@ const exportIndividualCustomerReportExcel = async (req, res) => {
       'Status',
       'UPS',
       'Spacing',
-      'Across'
+      'Across',
+      'Plate Name'
     ];
 
     const iHRow = itemsSheet.getRow(1);
@@ -1714,7 +1720,8 @@ const exportIndividualCustomerReportExcel = async (req, res) => {
           li.price != null ? li.price : '—',
           li.lineTotal != null ? li.lineTotal : (li.price != null && li.qty ? li.price * li.qty : '—'),
           (ord.status || 'confirmed').toUpperCase(),
-          ...layoutCells(p)
+          ...layoutCells(p),
+          p.plateName || '—'
         ];
         row.height = 20;
 
@@ -1743,7 +1750,8 @@ const exportIndividualCustomerReportExcel = async (req, res) => {
       { key: 'L', width: 16 },
       { key: 'M', width: 10 },
       { key: 'N', width: 18 },
-      { key: 'O', width: 10 }
+      { key: 'O', width: 10 },
+      { key: 'P', width: 22 }
     ];
 
     const safeCustName = customer.name.replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -1835,7 +1843,8 @@ const exportIndividualProductReportExcel = async (req, res) => {
       ['Width Dimension', `${product.widthMm || 0} ${product.unit || 'MM'}`, '', 'Height Dimension', `${product.heightMm || 0} ${product.unit || 'MM'}`, ''],
       ['Combined Dimensions', dimDisplay, '', 'Measurement Unit', product.unit || 'MM', ''],
       ['Category', product.category || 'General', '', 'Material', product.material || 'Standard', ''],
-      ['Label Name', product.jobName || '—', '', 'Default Usage Cycle', `${product.defaultUsageCycleDays || 30} Days`, '']
+      ['Label Name', product.jobName || '—', '', 'Default Usage Cycle', `${product.defaultUsageCycleDays || 30} Days`, ''],
+      ['Plate Name', product.plateName || '—', '', '', '', '']
     ];
 
     specRows.forEach((rVals, idx) => {

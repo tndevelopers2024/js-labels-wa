@@ -109,9 +109,10 @@ function SearchableProductSelect({ products, selectedProductId, onSelectProduct,
     return products.filter(p => {
       const nameMatch = (p.name || '').toLowerCase().includes(term);
       const catMatch = (p.category || '').toLowerCase().includes(term);
+      const plateMatch = (p.plateName || '').toLowerCase().includes(term);
       const dimKey = (p.dimensionKey || `${p.widthMm}x${p.heightMm}`).toLowerCase();
       const dimMatch = dimKey.includes(term) || dimKey.includes(normalizedDim);
-      return nameMatch || catMatch || dimMatch;
+      return nameMatch || catMatch || dimMatch || plateMatch;
     });
   }, [products, searchTerm]);
 
@@ -216,7 +217,7 @@ function SearchableProductSelect({ products, selectedProductId, onSelectProduct,
                       <div className="min-w-0 flex-1">
                         <p className="font-semibold text-slate-900 truncate">{p.name}</p>
                         <p className="text-[10px] text-slate-400 truncate">
-                          {p.category || 'General'} • {p.defaultUsageCycleDays || 30}d cycle
+                          {p.plateName ? `Plate: ${p.plateName} • ` : ''}{p.category || 'General'} • {p.defaultUsageCycleDays || 30}d cycle
                         </p>
                       </div>
                     </div>
@@ -262,6 +263,7 @@ function InlineNewProductForm({ prefillName, onProductCreated, onCancel, product
   const [form, setForm] = useState({
     name: prefillName || '',
     jobName: '',
+    plateName: '',
     category: '',
     widthMm: '',
     heightMm: '',
@@ -340,6 +342,7 @@ function InlineNewProductForm({ prefillName, onProductCreated, onCancel, product
       const payload = {
         name: form.name.trim(),
         jobName: form.jobName.trim(),
+        plateName: form.plateName.trim(),
         category: form.category.trim(),
         widthMm: widthNum,
         heightMm: heightNum,
@@ -529,6 +532,18 @@ function InlineNewProductForm({ prefillName, onProductCreated, onCancel, product
             </div>
             <Ruler size={16} className="text-red-400 shrink-0" />
           </div>
+        </div>
+
+        {/* Plate Name */}
+        <div>
+          <label className="block text-[11px] font-bold text-slate-700 mb-1">Plate Name</label>
+          <input
+            type="text"
+            value={form.plateName}
+            onChange={(e) => setForm({ ...form, plateName: e.target.value })}
+            placeholder="e.g. PL-1024"
+            className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-red-500/20 focus:border-red-500"
+          />
         </div>
 
         {/* UPS / Spacing / Across */}

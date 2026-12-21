@@ -339,7 +339,7 @@ export default function Reports() {
       {/* Month & Period Selector Card */}
       <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-2xs space-y-3.5">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
               <Calendar size={15} className="text-indigo-600" />
               <span>Reporting Period:</span>
@@ -384,7 +384,7 @@ export default function Reports() {
           {/* Month Selector or Preset Selector */}
           <div className="flex flex-wrap items-center gap-2.5">
             {selectionType === 'month' && (
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs font-medium text-slate-500">Select Month:</span>
                 <select
                   value={selectedMonth}
@@ -587,7 +587,7 @@ export default function Reports() {
       </div>
 
       {/* Tabs Navigation */}
-      <div className="flex border-b border-slate-200 gap-6">
+      <div className="flex border-b border-slate-200 gap-4 sm:gap-6 overflow-x-auto whitespace-nowrap scrollbar-hide">
         <button
           onClick={() => setActiveTab('overview')}
           className={`pb-3 text-sm font-bold transition flex items-center gap-2 cursor-pointer border-b-2 ${

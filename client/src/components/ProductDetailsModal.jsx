@@ -272,6 +272,10 @@ export default function ProductDetailsModal({
               </p>
             </div>
             <div className="space-y-0.5">
+              <span className="text-[10px] uppercase font-semibold text-slate-400 flex items-center gap-1">Plate Name</span>
+              <p className="font-semibold text-slate-900 truncate">{product.plateName || '—'}</p>
+            </div>
+            <div className="space-y-0.5">
               <span className="text-[10px] uppercase font-semibold text-slate-400 flex items-center gap-1">UPS</span>
               <p className="font-semibold text-slate-900 truncate">{formatUps(product.ups)}</p>
             </div>

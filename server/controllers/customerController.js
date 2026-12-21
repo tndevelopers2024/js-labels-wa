@@ -936,6 +936,7 @@ const exportCustomerExcel = async (req, res) => {
       { h: '#', w: 6, a: 'center' },
       { h: 'Product Name', w: 32, a: 'left' },
       { h: 'Label Name', w: 20, a: 'left' },
+      { h: 'Plate Name', w: 20, a: 'left' },
       { h: 'Industry', w: 16, a: 'left' },
       { h: 'Material', w: 24, a: 'left' },
       { h: 'Colour', w: 14, a: 'left' },
@@ -979,6 +980,7 @@ const exportCustomerExcel = async (req, res) => {
         idx + 1,
         p.name || li.name || 'Custom Product',
         p.jobName || '—',
+        p.plateName || '—',
         p.category || 'General',
         p.material || '—',
         p.colour || '—',
@@ -1003,8 +1005,8 @@ const exportCustomerExcel = async (req, res) => {
         cell.border = thinBorder;
         cell.alignment = { vertical: 'middle', horizontal: prodCols[i - 1].a };
         if (idx % 2 === 1) cell.fill = zebra;
-        if (i === 17) cell.numFmt = '#,##0';
-        if (i === 18) cell.numFmt = '₹#,##0.00';
+        if (i === 18) cell.numFmt = '#,##0';
+        if (i === 19) cell.numFmt = '₹#,##0.00';
       });
       prodRow++;
     });
@@ -1018,16 +1020,16 @@ const exportCustomerExcel = async (req, res) => {
       prodSheet.getRow(2).height = 22;
     } else {
       const totRow = prodSheet.getRow(prodRow);
-      totRow.values = ['TOTAL', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', sumQty, sumValue, '', ''];
-      prodSheet.mergeCells(`A${prodRow}:P${prodRow}`);
+      totRow.values = ['TOTAL', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', sumQty, sumValue, '', ''];
+      prodSheet.mergeCells(`A${prodRow}:Q${prodRow}`);
       totRow.height = 24;
       totRow.eachCell((cell, i) => {
         cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF0F172A' } };
         cell.fill = labelFill;
         cell.border = thinBorder;
         cell.alignment = { vertical: 'middle', horizontal: i === 1 ? 'right' : 'right' };
-        if (i === 17) cell.numFmt = '#,##0';
-        if (i === 18) cell.numFmt = '₹#,##0.00';
+        if (i === 18) cell.numFmt = '#,##0';
+        if (i === 19) cell.numFmt = '₹#,##0.00';
       });
       prodSheet.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: prodCols.length } };
     }
@@ -1045,6 +1047,7 @@ const exportCustomerExcel = async (req, res) => {
       { h: 'Item #', w: 8, a: 'center' },
       { h: 'Product Name', w: 32, a: 'left' },
       { h: 'Label Name', w: 20, a: 'left' },
+      { h: 'Plate Name', w: 20, a: 'left' },
       { h: 'Industry', w: 16, a: 'left' },
       { h: 'Material', w: 24, a: 'left' },
       { h: 'Colour', w: 14, a: 'left' },
@@ -1092,6 +1095,7 @@ const exportCustomerExcel = async (req, res) => {
           liIdx + 1,
           p.name || li.name || 'Custom Product',
           p.jobName || '—',
+          p.plateName || '—',
           p.category || 'General',
           p.material || '—',
           p.colour || '—',
@@ -1116,8 +1120,8 @@ const exportCustomerExcel = async (req, res) => {
           cell.border = thinBorder;
           cell.alignment = { vertical: 'middle', horizontal: itemCols[i - 1].a };
           if (itemRowCounter % 2 === 1) cell.fill = zebra;
-          if (i === 19) cell.numFmt = '#,##0';
-          if (i === 20 || i === 21) cell.numFmt = '₹#,##0.00';
+          if (i === 20) cell.numFmt = '#,##0';
+          if (i === 21 || i === 22) cell.numFmt = '₹#,##0.00';
         });
         itemRowCounter++;
       });

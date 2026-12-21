@@ -134,6 +134,7 @@ export default function ProductionDimensionDetails() {
     return list.filter(v =>
       (v.productName && v.productName.toLowerCase().includes(q)) ||
       (v.labelName && v.labelName.toLowerCase().includes(q)) ||
+      (v.plateName && v.plateName.toLowerCase().includes(q)) ||
       (v.category && v.category.toLowerCase().includes(q)) ||
       (v.material && v.material.toLowerCase().includes(q)) ||
       (v.colour && v.colour.toLowerCase().includes(q))
@@ -479,6 +480,7 @@ export default function ProductionDimensionDetails() {
                         </td>
                         <td className="py-3.5 px-4 whitespace-nowrap font-medium text-slate-800">
                           {v.labelName || '—'}
+                          {v.plateName && <span className="block text-[11px] text-slate-500">Plate: {v.plateName}</span>}
                         </td>
                         <td className="py-3.5 px-4 whitespace-nowrap">
                           <span className="px-2 py-0.5 bg-blue-50 border border-blue-200 text-blue-700 text-[10px] font-bold rounded-md">

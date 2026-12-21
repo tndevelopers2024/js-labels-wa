@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useNavigate, useParams, Link } from 'react-router-dom';
+import { useNavigate, useParams, useLocation, Link } from 'react-router-dom';
 import api from '../api/axios';
 import {
   ArrowLeft,
@@ -45,6 +45,7 @@ import {
 
 export default function FollowUpDetails() {
   const { id } = useParams();
+  const recordType = useLocation().state?.recordType;
   const navigate = useNavigate();
   const notify = useNotification();
   const confirm = useConfirm();
@@ -94,6 +95,8 @@ export default function FollowUpDetails() {
 
       let res;
       try {
+        // Customer rows have no follow-up record of their own, so skip straight to the customer
+        if (recordType === 'customer') throw new Error('customer record');
         res = await api.get(`/followups/${id}`);
       } catch (err) {
         // Fallback 1: Try fetching as Customer record

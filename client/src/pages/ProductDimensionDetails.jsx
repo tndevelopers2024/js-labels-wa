@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import {
   ArrowLeft,
   Ruler,
@@ -19,6 +19,7 @@ import { useConfirm } from '../context/ConfirmContext';
 import Button from '../components/ui/Button';
 import { Skeleton } from '../components/ui/Skeleton';
 import ProductDetailsModal from '../components/ProductDetailsModal';
+import Products from './Products';
 import { formatUps, formatSpacing, formatAcross } from '../components/ProductLayoutFields';
 import { exportProductToExcel, exportDimensionProductionToExcel } from '../utils/exportUtils';
 
@@ -38,6 +39,7 @@ export default function ProductDimensionDetails() {
   const { dimensionKey: rawKey } = useParams();
   const dimensionKey = decodeURIComponent(rawKey || '');
   const navigate = useNavigate();
+  const location = useLocation();
   const notify = useNotification();
   const confirm = useConfirm();
   const { role, permissions } = useAuth();
@@ -51,6 +53,7 @@ export default function ProductDimensionDetails() {
   const [production, setProduction] = useState(null); // forecast payload (optional)
   const [search, setSearch] = useState('');
   const [detailsProduct, setDetailsProduct] = useState(null);
+  const [editor, setEditor] = useState(null); // { product } to edit, or { prefill } to add
   const [exportingId, setExportingId] = useState(null);
   const [exportingDim, setExportingDim] = useState(false);
 
@@ -66,6 +69,16 @@ export default function ProductDimensionDetails() {
       ]);
       const found = (dimRes.data?.dimensions || []).find((d) => d.dimensionKey === dimensionKey) || null;
       setGroup(found);
+      // Carry over the catalog search (e.g. a plate name) when it matches designs in this size
+      const carried = (location.state?.search || '').trim().toLowerCase();
+      if (
+        carried &&
+        (found?.products || []).some((p) =>
+          [p.name, p.plateName, p.jobName, p.material].some((v) => (v || '').toLowerCase().includes(carried))
+        )
+      ) {
+        setSearch(location.state.search.trim());
+      }
       setProduction(prodRes?.data || null);
     } catch (err) {
       console.error('Error loading dimension:', err);
@@ -91,7 +104,7 @@ export default function ProductDimensionDetails() {
     const q = search.trim().toLowerCase();
     if (!q) return list;
     return list.filter((p) =>
-      [p.name, p.jobName, p.material, p.colour, p.category].some((v) => (v || '').toLowerCase().includes(q))
+      [p.name, p.plateName, p.jobName, p.material, p.colour, p.category].some((v) => (v || '').toLowerCase().includes(q))
     );
   }, [group, search]);
 
@@ -149,6 +162,13 @@ export default function ProductDimensionDetails() {
       <ArrowLeft size={14} />
       Back to Products
     </button>
+  );
+
+  // Rendered in place so editing never leaves this page
+  const editorPopup = editor && (
+    <Products
+      formOnly={{ ...editor, onClose: () => setEditor(null), onSaved: load }}
+    />
   );
 
   if (loading && !group) {
@@ -222,9 +242,11 @@ export default function ProductDimensionDetails() {
               size="md"
               icon={Plus}
               onClick={() =>
-                navigate('/products', {
-                  state: {
-                    addDimension: { widthMm: p0.widthMm, heightMm: p0.heightMm, unit: p0.unit || group.unit }
+                setEditor({
+                  prefill: {
+                    widthMm: String(p0.widthMm || ''),
+                    heightMm: String(p0.heightMm || ''),
+                    unit: p0.unit || group.unit || 'MM'
                   }
                 })
               }
@@ -269,7 +291,7 @@ export default function ProductDimensionDetails() {
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search designs..."
+              placeholder="Search by design or plate name..."
               className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 font-medium focus:bg-white focus:border-red-500 focus:ring-1 focus:ring-red-500 transition"
             />
           </div>
@@ -279,10 +301,11 @@ export default function ProductDimensionDetails() {
           <p className="p-8 text-center text-xs text-slate-500">No designs match your search.</p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse min-w-[980px]">
+            <table className="w-full text-left border-collapse min-w-[1100px]">
               <thead>
                 <tr className="bg-slate-50/90 border-b border-slate-200/80 text-[11px] font-bold uppercase tracking-wider text-slate-500 whitespace-nowrap">
                   <th className="py-3 px-4">Design</th>
+                  <th className="py-3 px-4">Plate Name</th>
                   <th className="py-3 px-4">Material &amp; Colour</th>
                   <th className="py-3 px-4 text-center">UPS</th>
                   <th className="py-3 px-4 text-center">Spacing</th>
@@ -312,6 +335,7 @@ export default function ProductDimensionDetails() {
                           {p.category ? ` · ${p.category}` : ''}
                         </p>
                       </td>
+                      <td className="py-3 px-4 font-semibold text-slate-800">{p.plateName || '—'}</td>
                       <td className="py-3 px-4 text-slate-700">
                         {p.material || '—'}
                         <span className="block text-slate-500">{p.colour || '—'}</span>
@@ -353,7 +377,7 @@ export default function ProductDimensionDetails() {
                           {canEdit && (
                             <button
                               type="button"
-                              onClick={() => navigate('/products', { state: { editProductId: p._id } })}
+                              onClick={() => setEditor({ product: p })}
                               className="p-1.5 text-slate-500 hover:text-blue-700 hover:bg-blue-50 rounded-lg cursor-pointer"
                               title="Edit design"
                             >
@@ -380,6 +404,8 @@ export default function ProductDimensionDetails() {
           </div>
         )}
       </div>
+
+      {editorPopup}
 
       <ProductDetailsModal
         isOpen={!!detailsProduct}

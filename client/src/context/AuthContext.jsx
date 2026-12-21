@@ -8,6 +8,7 @@ export const AuthProvider = ({ children }) => {
   const [role, setRole] = useState(null);
   const [permissions, setPermissions] = useState({});
   const [loading, setLoading] = useState(true);
+  const [connectionError, setConnectionError] = useState('');
 
   const checkAuth = useCallback(async () => {
     try {
@@ -15,10 +16,19 @@ export const AuthProvider = ({ children }) => {
       setUser(res.data.user);
       setRole(res.data.role);
       setPermissions(res.data.permissions || {});
+      setConnectionError('');
     } catch (err) {
-      setUser(null);
-      setRole(null);
-      setPermissions({});
+      const status = err.response?.status;
+      // Only a real "not signed in" answer signs the user out. A rate limit,
+      // server error or dropped connection keeps the session and offers a retry.
+      if (status === 401 || status === 403 || status === 404) {
+        setUser(null);
+        setRole(null);
+        setPermissions({});
+        setConnectionError('');
+      } else {
+        setConnectionError(err.response?.data?.message || 'Could not reach the server. Check your connection and try again.');
+      }
     } finally {
       setLoading(false);
     }
@@ -53,10 +63,11 @@ export const AuthProvider = ({ children }) => {
     role,
     permissions,
     loading,
+    connectionError,
     login,
     logout,
     checkAuth
-  }), [user, role, permissions, loading, login, logout, checkAuth]);
+  }), [user, role, permissions, loading, connectionError, login, logout, checkAuth]);
 
   return (
     <AuthContext.Provider value={authValue}>

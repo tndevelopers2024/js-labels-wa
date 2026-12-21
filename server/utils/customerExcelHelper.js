@@ -96,19 +96,16 @@ function parseCustomersFromInvoiceWorkbook(workbook) {
     }
   }
 
-  // Fallback defaults matching Invoice_Customer_Billing_Details.xlsx
-  if (!headerMap.customerName) headerMap.customerName = 1;
-  if (!headerMap.primaryMobile) headerMap.primaryMobile = 4;
-  if (!headerMap.email) headerMap.email = 5;
-  if (!headerMap.contactPhone) headerMap.contactPhone = 6;
-  if (!headerMap.attention) headerMap.attention = 7;
-  if (!headerMap.address) headerMap.address = 8;
-  if (!headerMap.street2) headerMap.street2 = 9;
-  if (!headerMap.city) headerMap.city = 10;
-  if (!headerMap.state) headerMap.state = 11;
-  if (!headerMap.country) headerMap.country = 12;
-  if (!headerMap.code) headerMap.code = 13;
-  if (!headerMap.billingPhone) headerMap.billingPhone = 14;
+  // Fallback defaults matching Invoice_Customer_Billing_Details.xlsx.
+  // Never reuse a column the header row already assigned to another field.
+  const claimed = new Set(Object.values(headerMap));
+  const fallbacks = {
+    customerName: 1, primaryMobile: 4, email: 5, contactPhone: 6, attention: 7, address: 8,
+    street2: 9, city: 10, state: 11, country: 12, code: 13, billingPhone: 14
+  };
+  Object.entries(fallbacks).forEach(([field, column]) => {
+    if (!headerMap[field] && !claimed.has(column)) headerMap[field] = column;
+  });
 
   const customersMap = new Map();
   const errors = [];

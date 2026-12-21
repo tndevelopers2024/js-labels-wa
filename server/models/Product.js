@@ -17,6 +17,7 @@ const productSchema = new mongoose.Schema({
   unit: { type: String, enum: ['MM', 'MTR'], default: 'MM', uppercase: true, trim: true },
   dimensionKey: { type: String, trim: true, index: true },
   jobName: { type: String, trim: true, default: '' },
+  plateName: { type: String, trim: true, default: '' },
   material: { type: String, trim: true, default: '' },
   colour: { type: String, trim: true, default: '' },
   category: { type: String, trim: true, default: 'General' },

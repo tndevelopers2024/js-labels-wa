@@ -295,7 +295,7 @@ export default function FollowUps() {
                   return (
                     <tr
                       key={cust._id}
-                      onClick={() => navigate(`/followups/${cust._id}`)}
+                      onClick={() => navigate(`/followups/${cust._id}`, { state: { recordType: 'customer' } })}
                       className="hover:bg-slate-50/80 cursor-pointer transition"
                     >
                       <td className="p-4">
@@ -353,7 +353,7 @@ export default function FollowUps() {
                           <button
                             type="button"
                             title={`View follow-up details for ${cust.displayName}`}
-                            onClick={() => navigate(`/followups/${cust._id}`)}
+                            onClick={() => navigate(`/followups/${cust._id}`, { state: { recordType: 'customer' } })}
                             className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition cursor-pointer"
                           >
                             <Eye size={15} />
@@ -437,7 +437,7 @@ export default function FollowUps() {
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        navigate(`/followups/${cust._id}`);
+                        navigate(`/followups/${cust._id}`, { state: { recordType: 'customer' } });
                       }}
                       className="flex-1 py-2 px-3 bg-slate-900 text-white rounded-xl text-xs font-semibold hover:bg-slate-800 transition text-center cursor-pointer flex items-center justify-center gap-1.5"
                     >
